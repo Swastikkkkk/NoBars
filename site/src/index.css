@@ -1,21 +1,21 @@
 @import "tailwindcss";
 
 @theme {
-  --color-bg: #07060c;
-  --color-surface: #100e18;
+  --color-bg: #000000;
+  --color-surface: #0b0b0c;
   --color-line: rgb(255 255 255 / 0.08);
-  --color-accent: #855aff;
-  --color-accent-soft: #c9bcff;
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
-html { scroll-behavior: smooth; background: var(--color-bg); color-scheme: dark; }
-body { background: var(--color-bg); color: #f4f3f8; font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
-h1, h2 { font-family: var(--font-display); font-weight: 650; letter-spacing: -0.035em; }
-.screen-rail { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.2) transparent; }
-@media (min-width: 1024px) {
-  .screen-card { width: calc((100% - 72px) / 4); }
-}
+html { scroll-behavior: smooth; background: #000; color-scheme: dark; }
+body { background: #000; color: #f5f5f7; font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.035em; }
 ::selection { background: rgb(255 255 255 / 0.25); }
+
+/* Apple-style gradient text: bright at the top, falling to grey. */
+.text-metal { background: linear-gradient(180deg, #ffffff 0%, #ffffff 45%, #8e8e93 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.hairline { border-color: rgb(255 255 255 / 0.08); }
+.card { background: linear-gradient(180deg, #111113 0%, #0a0a0b 100%); border: 1px solid rgb(255 255 255 / 0.08); }
+.word { display: inline-block; }

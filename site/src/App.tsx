@@ -2,11 +2,11 @@ import { useRef } from "react"
 import gsap from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"
 import { useGSAP } from "@gsap/react"
-import { StarsBackground } from "@/components/ui/stars-background"
 import { OnePrompt } from "@/sections/OnePrompt"
 import { Calls } from "@/sections/Calls"
-import { Film } from "@/sections/Film"
-import { Bento } from "@/sections/Bento"
+import { Statement } from "@/sections/Statement"
+import { Hops } from "@/sections/Hops"
+import { Features } from "@/sections/Features"
 import { Nav } from "@/sections/Nav"
 import { Hero } from "@/sections/Hero"
 import { Faq } from "@/sections/Faq"
@@ -44,15 +44,13 @@ export default function App() {
 
   return (
     <div ref={root} className="relative min-h-screen overflow-x-hidden">
-      <div className="pointer-events-none fixed inset-0 z-0">
-        <StarsBackground starDensity={0.00008} />
-      </div>
       <div className="relative z-10">
         <Nav />
         <main>
           <Hero />
-          <Film />
-          <Bento />
+          <Statement />
+          <Hops />
+          <Features />
           <Calls />
           <OnePrompt />
           <Faq />
