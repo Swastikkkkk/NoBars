@@ -5,7 +5,7 @@ import { LuArrowRight, LuPlay } from "react-icons/lu"
 import { FaApple } from "react-icons/fa"
 import { SiAndroid } from "react-icons/si"
 import { MeshCanvas } from "@/components/MeshCanvas"
-import { Phone } from "@/components/Phone"
+import { IPhone, AndroidPhone } from "@/components/Devices"
 import { asset } from "@/lib/site"
 
 export function Hero() {
@@ -54,9 +54,9 @@ export function Hero() {
       </div>
 
       <div className="relative mx-auto mt-20 flex max-w-5xl items-end justify-center px-5 pb-0 [perspective:1600px]">
-        <Phone src={asset("shots/chat.webp")} alt="Chat in NoBars" className="hero-phone-l relative z-0 -mr-10 hidden w-[230px] translate-y-10 -rotate-6 sm:block" />
-        <Phone src={asset("shots/home.webp")} alt="NoBars home screen" eager className="hero-phone-c relative z-10 w-[270px] sm:w-[300px]" />
-        <Phone src={asset("shots/map.webp")} alt="Live map in NoBars" className="hero-phone-r relative z-0 -ml-10 hidden w-[230px] translate-y-10 rotate-6 sm:block" />
+        <IPhone src={asset("shots/chat.webp")} alt="Chat in NoBars on iPhone" className="hero-phone-l relative z-0 -mr-10 hidden w-[230px] translate-y-10 -rotate-6 sm:block" />
+        <IPhone src={asset("shots/home.webp")} alt="NoBars home screen on iPhone" eager className="hero-phone-c relative z-10 w-[270px] sm:w-[300px]" />
+        <AndroidPhone src={asset("shots/map.webp")} alt="Live map in NoBars on Android" className="hero-phone-r relative z-0 -ml-10 hidden w-[230px] translate-y-10 rotate-6 sm:block" />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-48 bg-gradient-to-t from-black to-transparent" />
       </div>
     </section>
