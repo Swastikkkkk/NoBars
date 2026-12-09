@@ -1,9 +1,11 @@
 import SwiftUI
 
 enum NoBarsTheme {
-    static let accent      = Color(red: 0.45, green: 0.30, blue: 0.95)
-    static let alert       = Color(red: 0.95, green: 0.23, blue: 0.30)
-    static let accentDeep  = Color(red: 0.30, green: 0.20, blue: 0.85)
+    static let accent      = Color(red: 0.48, green: 0.38, blue: 1.00)
+    static let alert       = Color(red: 1.00, green: 0.27, blue: 0.33)
+    static let accentDeep  = Color(red: 0.33, green: 0.22, blue: 0.90)
+    /// "Connected" green, softer than system green on black.
+    static let mint        = Color(red: 0.25, green: 0.88, blue: 0.62)
 
     static let brandGradient = LinearGradient(
         colors: [accent, accentDeep],
@@ -18,22 +20,35 @@ enum NoBarsTheme {
     )
 
     static let screenGradient = LinearGradient(
-        colors: [Color(red: 0.06, green: 0.05, blue: 0.13),
-                 Color(red: 0.10, green: 0.07, blue: 0.20)],
+        colors: [Color(red: 0.035, green: 0.035, blue: 0.06),
+                 Color(red: 0.015, green: 0.015, blue: 0.025)],
         startPoint: .top, endPoint: .bottom
     )
+}
+
+/// Near-black with a soft aurora of the accent at the top: the app's backdrop.
+struct NoBarsBackdrop: View {
+    var body: some View {
+        ZStack {
+            NoBarsTheme.screenGradient
+            RadialGradient(colors: [NoBarsTheme.accent.opacity(0.28), .clear], center: .init(x: 0.2, y: -0.05), startRadius: 0, endRadius: 420)
+            RadialGradient(colors: [NoBarsTheme.mint.opacity(0.10), .clear], center: .init(x: 0.95, y: 0.05), startRadius: 0, endRadius: 360)
+        }
+        .ignoresSafeArea()
+    }
 }
 
 extension View {
     func glassCard(padding: CGFloat = 16) -> some View {
         self
             .padding(padding)
-            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.08), lineWidth: 1))
+            .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(
+                LinearGradient(colors: [.white.opacity(0.14), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
     }
 
     func noBarsBackground() -> some View {
-        self.background(NoBarsTheme.screenGradient.ignoresSafeArea())
+        self.background(NoBarsBackdrop())
     }
 }
 

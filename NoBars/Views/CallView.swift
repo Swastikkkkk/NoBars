@@ -47,12 +47,19 @@ struct CallView: View {
             .ignoresSafeArea()
         } else {
             ZStack {
-                NoBarsTheme.immersiveGradient.ignoresSafeArea()
-                VStack(spacing: 16) {
-                    InitialsAvatar(name: voice.activePeer ?? "?", size: 108)
+                NoBarsBackdrop()
+                RadialGradient(colors: [NoBarsTheme.accent.opacity(0.35), .clear], center: .center, startRadius: 10, endRadius: 320)
+                    .ignoresSafeArea()
+                VStack(spacing: 18) {
+                    ZStack {
+                        CallPulse(active: voice.phase != .active)
+                        InitialsAvatar(name: voice.activePeer ?? "?", size: 116)
+                            .shadow(color: NoBarsTheme.accent.opacity(0.5), radius: 30)
+                    }
+                    .frame(width: 260, height: 260)
                     Text(connectingText)
-                        .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.75))
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.7))
                 }
             }
         }
@@ -237,5 +244,24 @@ struct CallView: View {
     private func iconColor(engaged: Bool, destructive: Bool) -> Color {
         if destructive { return .white }
         return engaged ? .black : .white
+    }
+}
+
+
+/// Soft rings that radiate from the avatar while a call rings or connects.
+private struct CallPulse: View {
+    let active: Bool
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !active)) { ctx in
+            let t = ctx.date.timeIntervalSinceReferenceDate
+            ZStack {
+                ForEach(0..<3, id: \.self) { i in
+                    let p = (t / 2.4 + Double(i) / 3).truncatingRemainder(dividingBy: 1)
+                    Circle()
+                        .stroke(.white.opacity(active ? 0.22 * (1 - p) : 0.06), lineWidth: 1)
+                        .frame(width: 120 + 140 * p, height: 120 + 140 * p)
+                }
+            }
+        }
     }
 }

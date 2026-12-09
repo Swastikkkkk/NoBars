@@ -26,7 +26,6 @@ struct RootView: View {
         }
         .tint(NoBarsTheme.accent)
         .preferredColorScheme(.dark)
-        .fontDesign(.rounded)
         .animation(.easeInOut, value: onboarded)
         .animation(.easeInOut, value: walkthroughDone)
         .onOpenURL { url in
@@ -60,13 +59,7 @@ struct SplashView: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: [Color(red: 0.09, green: 0.05, blue: 0.22),
-                         Color(red: 0.04, green: 0.03, blue: 0.12)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+            NoBarsBackdrop()
 
             VStack(spacing: 32) {
                 ZStack {
@@ -102,7 +95,7 @@ struct SplashView: View {
 
                 VStack(spacing: 10) {
                     Text("NoBars")
-                        .font(.system(size: 36, weight: .bold, design: .rounded))
+                        .font(.system(size: 36, weight: .bold))
                         .foregroundStyle(.white)
                     Text("Connect offline, together")
                         .font(.subheadline.weight(.medium))

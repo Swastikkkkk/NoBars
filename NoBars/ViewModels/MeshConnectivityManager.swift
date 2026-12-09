@@ -28,6 +28,14 @@ final class MeshConnectivityManager: NSObject {
     private(set) var isHosting = false
     private(set) var isBrowsing = false
     var isLive: Bool { isHosting || isBrowsing }
+    /// Buddies on a direct Wi-Fi link / on a Bluetooth link (a buddy can be on both).
+    var wifiLinkCount: Int { peerIDsByName.count }
+    var bluetoothLinkCount: Int { Set(bleNameByLink.values).count }
+    func linkLabel(for name: String) -> String {
+        if peerIDsByName[name] != nil { return "Wi-Fi" }
+        if bleNameByLink.values.contains(name) { return "Bluetooth" }
+        return "via mesh"
+    }
     private(set) var emergencyBuddies: Set<String> = []
     private(set) var isPanicBroadcasting = false
     private(set) var deviceHeading: Double = 0

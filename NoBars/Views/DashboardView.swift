@@ -73,7 +73,9 @@ struct DashboardView: View {
     private func applyTabBarStyle() {
         let bar = UITabBarAppearance()
         bar.configureWithOpaqueBackground()
-        bar.backgroundColor = UIColor(red: 0.06, green: 0.05, blue: 0.14, alpha: 0.98)
+        bar.configureWithDefaultBackground()
+        bar.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterialDark)
+        bar.backgroundColor = UIColor(white: 0.02, alpha: 0.6)
         UITabBar.appearance().standardAppearance = bar
         UITabBar.appearance().scrollEdgeAppearance = bar
     }
@@ -86,6 +88,7 @@ private struct HomeTab: View {
     @Binding var showSettings: Bool
     @Binding var selectedTab: Int
     @State private var draft = ""
+    @State private var showCompass = false
 
     var body: some View {
         NavigationStack {
@@ -102,7 +105,6 @@ private struct HomeTab: View {
                         if mesh.isLive && mesh.connectedPeers.isEmpty { inviteCard }
                         if !mesh.connectedPeers.isEmpty || !mesh.meshBuddies.isEmpty { peopleStrip }
                         chatSection
-                        toolsGrid
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 20)
@@ -146,76 +148,85 @@ private struct HomeTab: View {
     }
 
     private var radarSection: some View {
-        VStack(spacing: 20) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
+        VStack(spacing: 18) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(mesh.myName)
-                        .font(.title3.weight(.bold))
+                        .font(.system(size: 26, weight: .bold))
                         .foregroundStyle(.white)
-                    Text(mesh.groupCode.isEmpty ? "Open mesh" : "#\(mesh.groupCode)")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.36))
+                    HStack(spacing: 5) {
+                        Image(systemName: mesh.groupCode.isEmpty ? "globe" : "lock.fill").font(.system(size: 10, weight: .bold))
+                        Text(mesh.groupCode.isEmpty ? "Open mesh" : mesh.groupCode)
+                    }
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.45))
                 }
                 Spacer()
                 statusPill
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 18)
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
 
-            ZStack {
-                radarRings
-                if mesh.isLive && mesh.connectedPeers.isEmpty {
-                    ScanningRing(color: NoBarsTheme.accent)
-                }
-                if !mesh.connectedPeers.isEmpty {
-                    radarCenter
-                }
+            MeshRadarView(mesh: mesh, size: 300)
+                .padding(.vertical, 4)
+
+            VStack(spacing: 4) {
+                Text(headline)
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .contentTransition(.numericText())
+                Text(subline)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.45))
+                    .multilineTextAlignment(.center)
             }
-            .frame(height: 246)
+            .padding(.horizontal, 24)
+
+            HStack(spacing: 10) {
+                MeshStat(value: "\(mesh.connectedPeers.count)", label: "Nearby", icon: "person.2.fill")
+                MeshStat(value: "\(mesh.meshBuddies.count)", label: "Via mesh", icon: "point.3.connected.trianglepath.dotted")
+                MeshStat(value: "\(mesh.bluetoothLinkCount + mesh.wifiLinkCount)", label: linksLabel, icon: "dot.radiowaves.left.and.right")
+            }
+            .padding(.horizontal, 16)
+
+            HStack(spacing: 0) {
+                QuickAction(icon: "bubble.left.and.bubble.right.fill", label: "Chat") { selectedTab = 1 }
+                    .frame(maxWidth: .infinity)
+                QuickAction(icon: "map.fill", label: "Map") { selectedTab = 2 }
+                    .frame(maxWidth: .infinity)
+                QuickAction(icon: "location.north.line.fill", label: "Find") { showCompass = true }
+                    .frame(maxWidth: .infinity)
+                QuickAction(icon: "sos", label: mesh.isPanicBroadcasting ? "Stop SOS" : "SOS",
+                            tint: NoBarsTheme.alert, filled: mesh.isPanicBroadcasting) { mesh.togglePanic() }
+                    .frame(maxWidth: .infinity)
+            }
+            .padding(.horizontal, 12)
 
             goLiveButton
-                .padding(.horizontal, 24)
-                .padding(.bottom, 28)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 6)
         }
         .frame(maxWidth: .infinity)
-        .background(
-            LinearGradient(
-                colors: [Color(red: 0.10, green: 0.06, blue: 0.20),
-                         Color(red: 0.05, green: 0.03, blue: 0.12)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        )
+        .navigationDestination(isPresented: $showCompass) { CompassView(mesh: mesh) }
     }
 
-    private var radarRings: some View {
-        ZStack {
-            ForEach(0..<4, id: \.self) { i in
-                Circle()
-                    .stroke(ringColor.opacity(0.04 + Double(3 - i) * 0.04), lineWidth: i == 0 ? 1.5 : 1)
-                    .frame(width: CGFloat(260 - i * 52), height: CGFloat(260 - i * 52))
-            }
-        }
+    private var headline: String {
+        if !mesh.isLive { return "Mesh is off" }
+        let n = mesh.connectedPeers.count + mesh.meshBuddies.count
+        if n == 0 { return "Looking for your crew" }
+        return n == 1 ? "1 buddy in reach" : "\(n) buddies in reach"
     }
 
-    private var radarCenter: some View {
-        VStack(spacing: 4) {
-            Text("\(mesh.connectedPeers.count)")
-                .font(.system(size: 64, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-                .contentTransition(.numericText())
-                .animation(.spring(duration: 0.4), value: mesh.connectedPeers.count)
-            Text(mesh.connectedPeers.count == 1 ? "buddy nearby" : "buddies nearby")
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white.opacity(0.38))
-            Text(mesh.connectedPeers.prefix(2).joined(separator: " · "))
-                .font(.system(size: 10, weight: .medium, design: .monospaced))
-                .foregroundStyle(.green.opacity(0.65))
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .padding(.top, 2)
-        }
-        .frame(width: 160)
+    private var subline: String {
+        if !mesh.isLive { return "Go live to join phones around you. No internet needed." }
+        if mesh.connectedPeers.isEmpty && mesh.meshBuddies.isEmpty { return "Keep Bluetooth on. Phones in your group link up automatically." }
+        return "Messages, location and calls reach everyone in your group, hop by hop."
+    }
+
+    private var linksLabel: String {
+        let bt = mesh.bluetoothLinkCount, wifi = mesh.wifiLinkCount
+        if bt == 0 && wifi == 0 { return "Links" }
+        return [bt > 0 ? "BT \(bt)" : nil, wifi > 0 ? "Wi-Fi \(wifi)" : nil].compactMap { $0 }.joined(separator: " · ")
     }
 
     private var goLiveButton: some View {
@@ -226,19 +237,19 @@ private struct HomeTab: View {
             HStack(spacing: 9) {
                 if mesh.isLive {
                     Circle()
-                        .fill(mesh.connectedPeers.isEmpty ? Color.yellow : Color.green)
+                        .fill(mesh.connectedPeers.isEmpty ? Color.yellow : NoBarsTheme.mint)
                         .frame(width: 8, height: 8)
                 }
-                Text(mesh.isLive ? (mesh.connectedPeers.isEmpty ? "Scanning…" : "Live") : "Go Live")
+                Text(mesh.isLive ? (mesh.connectedPeers.isEmpty ? "Scanning… tap to go offline" : "Live · tap to go offline") : "Go Live")
                     .font(.headline.weight(.semibold))
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(mesh.isLive ? .white : .black)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 17)
             .background(
                 mesh.isLive
-                    ? AnyShapeStyle(.white.opacity(0.08))
-                    : AnyShapeStyle(NoBarsTheme.brandGradient),
+                    ? AnyShapeStyle(.white.opacity(0.06))
+                    : AnyShapeStyle(LinearGradient(colors: [.white, Color(white: 0.85)], startPoint: .top, endPoint: .bottom)),
                 in: RoundedRectangle(cornerRadius: 18, style: .continuous)
             )
             .overlay(
@@ -558,6 +569,14 @@ private struct PeerChip: View {
     var viaMesh = false
     let onMessage: () -> Void
 
+    private var linkIcon: String {
+        switch mesh.linkLabel(for: name) {
+        case "Wi-Fi": return "wifi"
+        case "Bluetooth": return "dot.radiowaves.left.and.right"
+        default: return "point.3.connected.trianglepath.dotted"
+        }
+    }
+
     private var firstName: String {
         String(name.split(separator: " ").first ?? Substring(name))
     }
@@ -583,11 +602,12 @@ private struct PeerChip: View {
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(.white.opacity(0.65))
                     .lineLimit(1)
-                if viaMesh {
-                    Text("via mesh")
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.35))
+                HStack(spacing: 3) {
+                    Image(systemName: linkIcon).font(.system(size: 8, weight: .bold))
+                    Text(mesh.linkLabel(for: name))
                 }
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(viaMesh ? .white.opacity(0.4) : NoBarsTheme.mint.opacity(0.9))
             }
 
             HStack(spacing: 6) {
@@ -599,18 +619,20 @@ private struct PeerChip: View {
             }
         }
         .padding(.vertical, 14)
-        .padding(.horizontal, 12)
-        .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(.white.opacity(0.07), lineWidth: 1))
+        .padding(.horizontal, 14)
+        .frame(minWidth: 112)
+        .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(
+            LinearGradient(colors: [.white.opacity(0.14), .white.opacity(0.03)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
     }
 
     private func chipButton(_ icon: String, action: @escaping () -> Void) -> some View {
         Button { MeshConnectivityManager.haptic(); action() } label: {
             Image(systemName: icon)
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(NoBarsTheme.accent)
-                .frame(width: 28, height: 28)
-                .background(NoBarsTheme.accent.opacity(0.12), in: Circle())
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(.white.opacity(0.09), in: Circle())
         }
         .buttonStyle(.plain)
         .disabled(mesh.voice.isInCall && icon != "message.fill")
@@ -873,14 +895,19 @@ private struct ChatBubble: View {
                         Text(message.text)
                             .font(.subheadline)
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 14)
+                            .padding(.horizontal, 15)
                             .padding(.vertical, 10)
                             .background(
                                 mine
-                                    ? AnyShapeStyle(NoBarsTheme.brandGradient)
-                                    : AnyShapeStyle(Color.white.opacity(0.1)),
-                                in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                    ? AnyShapeStyle(LinearGradient(colors: [NoBarsTheme.accent, NoBarsTheme.accentDeep], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                    : AnyShapeStyle(Color.white.opacity(0.08)),
+                                in: RoundedRectangle(cornerRadius: 22, style: .continuous)
                             )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                                    .stroke(.white.opacity(mine ? 0.18 : 0.08), lineWidth: 0.75)
+                            )
+                            .shadow(color: mine ? NoBarsTheme.accent.opacity(0.35) : .clear, radius: 12, y: 6)
 
                         if !mine { Spacer(minLength: 64) }
                     }
@@ -894,9 +921,13 @@ private struct ChatBubble: View {
                                 }
                                 .foregroundStyle(.white.opacity(0.28))
                             } else {
-                                Text(message.date.formatted(date: .omitted, time: .shortened))
-                                    .font(.caption2)
-                                    .foregroundStyle(.white.opacity(0.28))
+                                HStack(spacing: 4) {
+                                    if mine { Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)) }
+                                    Text(mine ? "Sent · \(message.date.formatted(date: .omitted, time: .shortened))"
+                                              : message.date.formatted(date: .omitted, time: .shortened))
+                                }
+                                .font(.caption2)
+                                .foregroundStyle(.white.opacity(0.32))
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
@@ -919,16 +950,27 @@ struct InitialsAvatar: View {
         let letters = name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
         return letters.isEmpty ? "?" : letters
     }
-    private var tint: Color {
-        [Color.purple, .blue, .teal, .pink, .orange, .indigo, .mint][abs(name.hashValue) % 7]
+    /// Same colours for the same name on every launch (hashValue is randomised per run).
+    private var palette: [Color] {
+        let all: [[Color]] = [
+            [Color(red: 0.55, green: 0.42, blue: 1.0), Color(red: 0.33, green: 0.22, blue: 0.86)],
+            [Color(red: 0.25, green: 0.70, blue: 1.0), Color(red: 0.12, green: 0.40, blue: 0.90)],
+            [Color(red: 0.25, green: 0.88, blue: 0.62), Color(red: 0.07, green: 0.55, blue: 0.45)],
+            [Color(red: 1.0, green: 0.55, blue: 0.40), Color(red: 0.90, green: 0.28, blue: 0.40)],
+            [Color(red: 1.0, green: 0.78, blue: 0.30), Color(red: 0.95, green: 0.50, blue: 0.15)],
+            [Color(red: 0.95, green: 0.45, blue: 0.85), Color(red: 0.60, green: 0.25, blue: 0.85)],
+        ]
+        let sum = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0x7fff_ffff }
+        return all[sum % all.count]
     }
 
     var body: some View {
         Text(initials)
-            .font(.system(size: size * 0.38, weight: .bold))
+            .font(.system(size: size * 0.38, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
-            .background(tint.gradient, in: Circle())
+            .background(LinearGradient(colors: palette, startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
+            .overlay(Circle().stroke(.white.opacity(0.18), lineWidth: 0.5))
     }
 }
 
