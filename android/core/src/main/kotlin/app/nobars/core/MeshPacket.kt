@@ -31,7 +31,7 @@ data class MeshPacket(
     val audio: ByteArray? = null,
 ) {
     enum class Kind(val wire: String) {
-        MESSAGE("message"), LOCATION("location"), HELLO("hello"), CALL("call"), VOICE("voice");
+        MESSAGE("message"), LOCATION("location"), HELLO("hello"), CALL("call"), VOICE("voice"), VIDEO("video");
         companion object { fun of(s: String) = entries.firstOrNull { it.wire == s } }
     }
 

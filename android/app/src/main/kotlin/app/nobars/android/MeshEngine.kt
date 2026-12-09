@@ -37,7 +37,11 @@ data class CallState(
     val connectedAt: Long? = null,
     val muted: Boolean = false,
     val speaker: Boolean = true,
+    val videoOn: Boolean = false,
 )
+
+/** Latest video frames of a call, kept apart from MeshState so frames don't redraw everything. */
+data class CallFrames(val remote: android.graphics.Bitmap? = null, val local: android.graphics.Bitmap? = null)
 
 data class MeshState(
     val name: String = "",
@@ -74,6 +78,7 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
         private const val SOS_INTERVAL_MS = 5_000L
         private const val RING_TIMEOUT_MS = 45_000L
         private const val CALL_SILENCE_LIMIT_MS = 15_000L
+        private const val DROP_VIDEO_ABOVE = 8
 
         @Volatile var instance: MeshEngine? = null
         fun get(context: Context) = instance ?: synchronized(this) {
@@ -96,6 +101,12 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
     private val notifier = Notifier(context)
     private val ringer = Ringer(context)
     private var callAudio: CallAudio? = null
+    private var callVideo: CallVideo? = null
+    private var videoSeq = 0
+    private var lastVideoSeq = -1
+    private var lastVideoHeard = 0L
+    private val _frames = kotlinx.coroutines.flow.MutableStateFlow(CallFrames())
+    val frames: kotlinx.coroutines.flow.StateFlow<CallFrames> = _frames
     private var callSeq = 0
     private var lastVoiceHeard = 0L
     private var callToken = 0
@@ -210,8 +221,9 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
 
     private fun broadcast(p: MeshPacket, excluding: String?) {
         val sealed = MeshCrypto.seal(p, keys.key)
-        val droppable = p.kind == MeshPacket.Kind.VOICE
-        nameByLink.keys.filter { it != excluding }.forEach { ble.send(sealed, it, droppable) }
+        val droppable = p.kind == MeshPacket.Kind.VOICE || p.kind == MeshPacket.Kind.VIDEO
+        val dropAbove = if (p.kind == MeshPacket.Kind.VIDEO) DROP_VIDEO_ABOVE else BleTransport.DROP_AUDIO_ABOVE
+        nameByLink.keys.filter { it != excluding }.forEach { ble.send(sealed, it, droppable, dropAbove) }
     }
 
     /** Call traffic goes straight to the addressee when they're a neighbour, otherwise it floods. */
@@ -219,7 +231,9 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
         val to = p.to ?: return broadcast(p, excluding)
         val link = nameByLink.entries.firstOrNull { it.value == to && it.key != excluding }?.key
             ?: return broadcast(p, excluding)
-        ble.send(MeshCrypto.seal(p, keys.key), link, p.kind == MeshPacket.Kind.VOICE)
+        val video = p.kind == MeshPacket.Kind.VIDEO
+        ble.send(MeshCrypto.seal(p, keys.key), link, video || p.kind == MeshPacket.Kind.VOICE,
+            if (video) DROP_VIDEO_ABOVE else BleTransport.DROP_AUDIO_ABOVE)
     }
 
     private fun sendHello(link: String) {
@@ -278,7 +292,7 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
     private fun deliver(p: MeshPacket, link: String) {
         val decision = router.receive(p) as? MeshRouter.Decision.Deliver ?: return
         heard(p.senderName)
-        if (p.kind == MeshPacket.Kind.CALL || p.kind == MeshPacket.Kind.VOICE) {
+        if (p.kind == MeshPacket.Kind.CALL || p.kind == MeshPacket.Kind.VOICE || p.kind == MeshPacket.Kind.VIDEO) {
             if (p.to == _state.value.name) handleCallPacket(p)
             else decision.forward?.let { sendAddressed(it, link) }
             return
@@ -347,12 +361,12 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
     // MARK: Calls
 
     /** Rings [name] through the mesh. The UI asks for the microphone first. */
-    fun startCall(name: String) {
+    fun startCall(name: String, video: Boolean = false) {
         if (_state.value.call.phase != CallPhase.IDLE) return
         if (name !in _state.value.connected && name !in _state.value.viaMesh) return flash("$name isn't reachable right now")
         callToken++
-        update { it.copy(call = CallState(phase = CallPhase.OUTGOING, peer = name)) }
-        sendCallSignal("invite", name)
+        update { it.copy(call = CallState(phase = CallPhase.OUTGOING, peer = name, video = video)) }
+        sendCallSignal(if (video) "invite-video" else "invite", name)
         note("Calling $name")
         startRingTimeout("$name didn't answer")
     }
@@ -366,6 +380,47 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
     }
 
     fun declineCall() = endCall()
+
+    private fun cameraGranted() = androidx.core.content.ContextCompat.checkSelfPermission(
+        context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    /** Turns our camera on or off during a call. Frames travel the mesh like voice. */
+    fun setVideo(on: Boolean) {
+        if (_state.value.call.phase != CallPhase.ACTIVE) return
+        if (on == (callVideo != null)) return
+        if (on) {
+            if (!cameraGranted()) return flash("Allow the camera for video")
+            MeshService.setCameraActive(context, true)
+            val token = callToken
+            val v = CallVideo(context) { jpeg, bmp ->
+                main.post {
+                    if (token != callToken || callVideo == null) return@post
+                    _frames.value = _frames.value.copy(local = bmp)
+                    sendVideoFrame(jpeg)
+                }
+            }
+            callVideo = v
+            v.start()
+            update { it.copy(call = it.call.copy(videoOn = true)) }
+        } else {
+            callVideo?.stop(); callVideo = null
+            MeshService.setCameraActive(context, false)
+            _frames.value = _frames.value.copy(local = null)
+            update { it.copy(call = it.call.copy(videoOn = false)) }
+        }
+    }
+
+    fun flipCamera() { callVideo?.flip() }
+
+    private fun sendVideoFrame(jpeg: ByteArray) {
+        val peer = _state.value.call.peer ?: return
+        if (_state.value.call.phase != CallPhase.ACTIVE) return
+        videoSeq++
+        val p = MeshPacket(kind = MeshPacket.Kind.VIDEO, senderName = _state.value.name, to = peer, seq = videoSeq, audio = jpeg)
+        MeshCrypto.sign(p, signer)
+        router.markOwn(p)
+        sendAddressed(p, null)
+    }
 
     fun setMuted(on: Boolean) {
         callAudio?.muted = on
@@ -385,6 +440,10 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
         ringer.stop()
         notifier.cancelCall()
         callAudio?.stop(); callAudio = null
+        callVideo?.stop(); callVideo = null
+        MeshService.setCameraActive(context, false)
+        _frames.value = CallFrames()
+        videoSeq = 0; lastVideoSeq = -1
         ble.setFastMode(false)
         update { it.copy(call = CallState()) }
         MeshService.setCallActive(context, false)
@@ -416,9 +475,12 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
         ble.setFastMode(true)
         update { it.copy(call = it.call.copy(phase = CallPhase.ACTIVE, connectedAt = System.currentTimeMillis())) }
         note("On a call with $peer")
+        if (c.video) setVideo(true)
         main.postDelayed(object : Runnable {
             override fun run() {
                 if (token != callToken || _state.value.call.phase != CallPhase.ACTIVE) return
+                // Their camera went off: don't leave the last frame frozen.
+                if (_frames.value.remote != null && System.currentTimeMillis() - lastVideoHeard > 2_500) _frames.value = _frames.value.copy(remote = null)
                 if (System.currentTimeMillis() - lastVoiceHeard > CALL_SILENCE_LIMIT_MS) return endCall(notice = "Lost $peer. Call ended.")
                 main.postDelayed(this, 3_000)
             }
@@ -453,6 +515,20 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
     private fun handleCallPacket(p: MeshPacket) {
         val from = p.senderName
         val c = _state.value.call
+        if (p.kind == MeshPacket.Kind.VIDEO) {
+            if (c.phase != CallPhase.ACTIVE || c.peer != from) return
+            val seq = p.seq ?: return
+            if (seq <= lastVideoSeq && lastVideoSeq - seq < 10_000) return
+            lastVideoSeq = seq
+            val jpeg = p.audio ?: return
+            val bmp = android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return
+            lastVideoHeard = System.currentTimeMillis()
+            lastVoiceHeard = lastVideoHeard
+            _frames.value = _frames.value.copy(remote = bmp)
+            // They turned their camera on: answer with ours, like FaceTime.
+            if (callVideo == null && cameraGranted()) setVideo(true)
+            return
+        }
         if (p.kind == MeshPacket.Kind.VOICE) {
             if (c.phase == CallPhase.ACTIVE && c.peer == from) {
                 val audio = p.audio ?: return
@@ -479,7 +555,7 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
                 startRingTimeout("Missed call from $from")
             }
             "accept", "accept-direct" -> if (c.phase == CallPhase.OUTGOING && c.peer == from) {
-                // Android has no direct Wi-Fi streams: always mesh audio.
+                // Android has no direct Wi-Fi streams: audio and video run over the mesh.
                 if (p.text == "accept-direct") sendCallSignal("relay", from)
                 connectCall()
             }

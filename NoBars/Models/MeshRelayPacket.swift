@@ -20,6 +20,8 @@ nonisolated struct MeshRelayPacket: Codable, Identifiable, Sendable {
         case call
         /// One chunk of relayed call audio (8 kHz mu-law) for `to`.
         case voice
+        /// One small JPEG video frame of a mesh call (in `audio`), sent to `to`.
+        case video
     }
 
     let id: UUID

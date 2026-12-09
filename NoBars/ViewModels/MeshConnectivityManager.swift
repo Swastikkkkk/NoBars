@@ -183,6 +183,13 @@ final class MeshConnectivityManager: NSObject {
             self.router.markOwn(packet)
             self.sendAddressed(packet, excluding: nil)
         }
+        voice.sendRelayVideo = { [weak self] jpeg, seq in
+            guard let self, let peer = self.voice.activePeer else { return }
+            var packet = MeshRelayPacket(kind: .video, senderName: self.myName, to: peer, seq: seq, audio: jpeg)
+            MeshCrypto.sign(&packet, with: self.signingKey)
+            self.router.markOwn(packet)
+            self.sendAddressed(packet, excluding: nil)
+        }
         voice.sendSignal = { [weak self] action, peer in self?.sendCallSignal(action, to: peer) }
         voice.onNotice = { [weak self] text in self?.flashToast(text) }
     }
@@ -593,8 +600,9 @@ final class MeshConnectivityManager: NSObject {
 
     // MARK: Calls
 
-    /// True when a video call to `name` can run: both iPhones, direct Wi-Fi link.
-    func canVideoCall(_ name: String) -> Bool { peerIDsByName[name] != nil }
+    /// Video calls reach anyone in the mesh: full video over direct Wi-Fi
+    /// between iPhones, small frames over Bluetooth and through other phones.
+    func canVideoCall(_ name: String) -> Bool { connectedPeers.contains(name) || meshBuddies.contains(name) }
 
     /// Rings `peerName` through the mesh. Works over any link, to iPhone or Android.
     func startCall(with peerName: String, video: Bool = false) {
@@ -657,13 +665,14 @@ final class MeshConnectivityManager: NSObject {
     /// Seals and sends to every verified neighbour except `excluding`.
     private func broadcast(_ packet: MeshRelayPacket, excluding: MeshLink?) {
         guard let data = MeshCrypto.seal(packet, with: groupKeys.key) else { return }
-        let voiceChunk = packet.kind == .voice
+        let voiceChunk = packet.kind == .voice || packet.kind == .video
+        let dropAbove = packet.kind == .video ? 8 : 64
         let mcTargets = peerIDsByName.values.filter { MeshLink.mc($0) != excluding }
         if !mcTargets.isEmpty {
             try? session.send(data, toPeers: Array(mcTargets), with: voiceChunk ? .unreliable : .reliable)
         }
         for id in bleNameByLink.keys where MeshLink.ble(id) != excluding {
-            ble.send(data, to: id, droppable: voiceChunk)
+            ble.send(data, to: id, droppable: voiceChunk, dropAbove: dropAbove)
         }
     }
 
@@ -671,7 +680,8 @@ final class MeshConnectivityManager: NSObject {
     /// faster link wins), otherwise flooded through the mesh like anything else.
     private func sendAddressed(_ packet: MeshRelayPacket, excluding: MeshLink?) {
         guard let to = packet.to else { broadcast(packet, excluding: excluding); return }
-        let voiceChunk = packet.kind == .voice
+        let voiceChunk = packet.kind == .voice || packet.kind == .video
+        let dropAbove = packet.kind == .video ? 8 : 64
         if let peer = peerIDsByName[to], MeshLink.mc(peer) != excluding {
             guard let data = MeshCrypto.seal(packet, with: groupKeys.key) else { return }
             try? session.send(data, toPeers: [peer], with: voiceChunk ? .unreliable : .reliable)
@@ -679,7 +689,7 @@ final class MeshConnectivityManager: NSObject {
         }
         if let id = bleNameByLink.first(where: { $0.value == to })?.key, MeshLink.ble(id) != excluding {
             guard let data = MeshCrypto.seal(packet, with: groupKeys.key) else { return }
-            ble.send(data, to: id, droppable: voiceChunk)
+            ble.send(data, to: id, droppable: voiceChunk, dropAbove: dropAbove)
             return
         }
         broadcast(packet, excluding: excluding)
@@ -798,7 +808,7 @@ final class MeshConnectivityManager: NSObject {
         switch packet.kind {
         case .hello:
             return
-        case .call, .voice:
+        case .call, .voice, .video:
             guard packet.to == myName else {
                 // Not for us: pass it on toward the addressee.
                 if let forward { sendAddressed(forward, excluding: link) }
@@ -886,6 +896,10 @@ final class MeshConnectivityManager: NSObject {
         case .voice:
             if voice.isRelayCall, voice.activePeer == from, let audio = packet.audio, let seq = packet.seq {
                 voice.playRelay(audio, seq: seq)
+            }
+        case .video:
+            if voice.isRelayCall, voice.activePeer == from, let jpeg = packet.audio, let seq = packet.seq {
+                voice.showRelayFrame(jpeg, seq: seq)
             }
         default:
             break

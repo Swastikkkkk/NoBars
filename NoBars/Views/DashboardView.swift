@@ -593,7 +593,7 @@ private struct PeerChip: View {
             HStack(spacing: 6) {
                 chipButton("message.fill") { onMessage() }
                 chipButton("phone.fill") { mesh.startCall(with: name) }
-                if !viaMesh && mesh.canVideoCall(name) {
+                if mesh.canVideoCall(name) {
                     chipButton("video.fill") { mesh.startCall(with: name, video: true) }
                 }
             }

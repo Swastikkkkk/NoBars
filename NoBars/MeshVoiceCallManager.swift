@@ -57,6 +57,8 @@ final class MeshVoiceCallManager {
 
     /// Set by the mesh manager: sends one encoded audio chunk to `activePeer`.
     @ObservationIgnored var sendRelayAudio: ((Data, Int) -> Void)?
+    /// Set by the mesh manager: sends one small JPEG video frame to `activePeer`.
+    @ObservationIgnored var sendRelayVideo: ((Data, Int) -> Void)?
     /// Set by the mesh manager: sends a call signal (`end`, `relay`, ...) to a buddy.
     @ObservationIgnored var sendSignal: ((String, String) -> Void)?
     /// Set by the mesh manager: shows a short message to the user.
@@ -74,6 +76,9 @@ final class MeshVoiceCallManager {
 
     @ObservationIgnored private var relayAudio: RelayCallAudio?
     @ObservationIgnored private var relaySeq = 0
+    @ObservationIgnored private var videoSeq = 0
+    @ObservationIgnored private var lastVideoSeq = -1
+    @ObservationIgnored private var lastVideoHeard = Date.distantPast
     @ObservationIgnored private var lastRelayHeard = Date()
     @ObservationIgnored private var bridge: AudioBridge?
     @ObservationIgnored private var videoBridge: VideoBridge?
@@ -176,20 +181,22 @@ final class MeshVoiceCallManager {
         phase = .active
         connectedAt = Date()
         startRelayAudio()
-        if wantsVideo { onNotice?("Video needs both iPhones on Wi-Fi in range. Audio only for now.") }
+        if wantsVideo { startVideo() }
     }
 
     /// The direct Wi-Fi link dropped mid-call: keep talking over the mesh.
     func switchToRelay() {
         guard phase == .active, mode == .direct else { return }
         callLog.info("direct link lost, switching to mesh audio")
+        let hadVideo = isVideoOn
         bridge?.stop(); bridge = nil
         videoBridge?.stop(); videoBridge = nil
         isVideoOn = false
         remoteFrame = nil
         localFrame = nil
         startRelayAudio()
-        onNotice?("Wi-Fi link lost. Call continues over the mesh, audio only.")
+        if hadVideo { startVideo() }
+        onNotice?("Wi-Fi link lost. Call continues over the mesh.")
     }
 
     private func startRelayAudio() {
@@ -217,6 +224,8 @@ final class MeshVoiceCallManager {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3))
                 guard let self, self.callID == id, self.phase == .active, self.mode == .relay else { return }
+                // They turned their camera off: don't leave their last frame frozen.
+                if self.remoteFrame != nil, Date().timeIntervalSince(self.lastVideoHeard) > 2.5 { self.remoteFrame = nil }
                 if Date().timeIntervalSince(self.lastRelayHeard) > Self.relaySilenceLimit {
                     let name = self.activePeer ?? "your buddy"
                     self.endCall(notifyRemote: true, notice: "Lost \(name). Call ended.")
@@ -224,6 +233,20 @@ final class MeshVoiceCallManager {
                 }
             }
         }
+    }
+
+    /// A video frame that came through the mesh (any phone, any link).
+    func showRelayFrame(_ jpeg: Data, seq: Int) {
+        guard mode == .relay else { return }
+        if seq <= lastVideoSeq && lastVideoSeq - seq < 10_000 { return }
+        lastVideoSeq = seq
+        lastVideoHeard = Date()
+        lastRelayHeard = Date()
+        guard let src = CGImageSourceCreateWithData(jpeg as CFData, nil),
+              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return }
+        remoteFrame = img
+        // They turned their camera on: answer with ours, like FaceTime.
+        if !isVideoOn { startVideo() }
     }
 
     func playRelay(_ audio: Data, seq: Int) {
@@ -271,13 +294,11 @@ final class MeshVoiceCallManager {
 
     // MARK: Video controls
 
-    var canVideo: Bool { phase == .active && mode == .direct }
+    /// Video works in both modes: streams over direct Wi-Fi, small frames over the mesh.
+    var canVideo: Bool { phase == .active }
 
     func toggleVideo() {
-        guard canVideo else {
-            if phase == .active { onNotice?("Video needs both iPhones on Wi-Fi in range.") }
-            return
-        }
+        guard canVideo else { return }
         isVideoOn ? stopVideo() : startVideo()
     }
 
@@ -286,6 +307,21 @@ final class MeshVoiceCallManager {
     }
 
     private func startVideo() {
+        if mode == .relay {
+            callLog.info("startVideo -> mesh video frames")
+            ensureVideoBridge()
+            let id = callID
+            videoBridge?.meshSend = { [weak self] jpeg in
+                Task { @MainActor in
+                    guard let self, self.callID == id, self.mode == .relay, self.isVideoOn else { return }
+                    self.videoSeq += 1
+                    self.sendRelayVideo?(jpeg, self.videoSeq)
+                }
+            }
+            videoBridge?.startSending()
+            isVideoOn = true
+            return
+        }
         guard let peerID, session != nil else { callLog.error("startVideo: no peer/session"); return }
         callLog.info("startVideo -> sending our camera to \(peerID.displayName, privacy: .public)")
         ensureVideoBridge()
@@ -319,6 +355,8 @@ final class MeshVoiceCallManager {
         connectedAt = nil
         isMuted = false
         isVideoOn = false
+        videoSeq = 0
+        lastVideoSeq = -1
         remoteFrame = nil
         localFrame = nil
         activePeer = nil
@@ -726,6 +764,10 @@ nonisolated final class VideoBridge: NSObject, AVCaptureVideoDataOutputSampleBuf
     private var loggedFirstSend = false
     private var loggedFirstReceive = false
 
+    /// Mesh mode: when set, frames are handed out as small JPEGs (about 2 fps,
+    /// 160 px wide) to travel the mesh as `video` packets, instead of a stream.
+    var meshSend: ((Data) -> Void)?
+
     init(peerID: MCPeerID?,
          session: MCSession?,
          onLocalFrame: @escaping (CGImage) -> Void,
@@ -756,6 +798,7 @@ nonisolated final class VideoBridge: NSObject, AVCaptureVideoDataOutputSampleBuf
         sending = true
         callLog.info("VideoBridge.startSending (auth=\(AVCaptureDevice.authorizationStatus(for: .video).rawValue, privacy: .public))")
         videoQueue.async { [weak self] in self?.configureAndStartCapture() }
+        if meshSend != nil { return }
         ensureThread()
         if let thread {
             perform(#selector(openOutputOnThread), on: thread, with: nil, waitUntilDone: false)
@@ -836,7 +879,8 @@ nonisolated final class VideoBridge: NSObject, AVCaptureVideoDataOutputSampleBuf
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         frameCounter &+= 1
-        if frameCounter % 3 != 0 { return } // ~10 fps — smooth over the mesh
+        let mesh = meshSend
+        if frameCounter % (mesh == nil ? 3 : 15) != 0 { return } // ~10 fps direct, ~2 fps over the mesh
 
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
@@ -846,7 +890,7 @@ nonisolated final class VideoBridge: NSObject, AVCaptureVideoDataOutputSampleBuf
 
         // Downscale ONCE, then reuse the small image for both the local preview
         // and transmission — half the Core Image work per frame (less lag).
-        let targetWidth: CGFloat = 400
+        let targetWidth: CGFloat = mesh == nil ? 400 : 160
         let small: CIImage
         if oriented.extent.width > targetWidth {
             let scale = targetWidth / oriented.extent.width
@@ -860,11 +904,15 @@ nonisolated final class VideoBridge: NSObject, AVCaptureVideoDataOutputSampleBuf
         }
 
         let options: [CIImageRepresentationOption: Any] = [
-            CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.4
+            CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): mesh == nil ? 0.4 : 0.3
         ]
         guard let jpeg = ciContext.jpegRepresentation(of: small,
                                                       colorSpace: CGColorSpaceCreateDeviceRGB(),
                                                       options: options) else { return }
+        if let mesh {
+            if jpeg.count <= 6_000 { mesh(jpeg) } // keep each frame small enough for Bluetooth
+            return
+        }
 
         var frame = Data(capacity: jpeg.count + 4)
         var length = UInt32(jpeg.count).bigEndian

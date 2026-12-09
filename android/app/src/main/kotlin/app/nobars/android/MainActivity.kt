@@ -23,6 +23,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -32,6 +34,8 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
@@ -112,20 +116,35 @@ private fun App(engine: MeshEngine) {
         }
     }
 
-    var pendingCall by remember { mutableStateOf<String?>(null) }
-    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val target = pendingCall
+    // Target of the call waiting on permissions: "" answers the incoming call.
+    var pendingCall by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    fun placeCall(target: String, video: Boolean) {
+        if (target.isEmpty()) engine.acceptCall() else engine.startCall(target, video)
+    }
+    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        val p = pendingCall
         pendingCall = null
         when {
-            !granted -> engine.flashMessage("Allow the microphone to make calls")
-            target == "" -> engine.acceptCall()
-            target != null -> engine.startCall(target)
+            result[Manifest.permission.RECORD_AUDIO] == false -> engine.flashMessage("Allow the microphone to make calls")
+            p != null -> placeCall(p.first, p.second)
         }
     }
-    fun withMic(target: String) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            if (target.isEmpty()) engine.acceptCall() else engine.startCall(target)
-        } else { pendingCall = target; micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+    fun granted(perm: String) = ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+    fun withMic(target: String, video: Boolean = false) {
+        val wantCam = video || (target.isEmpty() && state.call.video)
+        val missing = listOfNotNull(
+            Manifest.permission.RECORD_AUDIO.takeIf { !granted(it) },
+            Manifest.permission.CAMERA.takeIf { wantCam && !granted(it) })
+        if (missing.isEmpty()) placeCall(target, video)
+        else { pendingCall = target to video; micLauncher.launch(missing.toTypedArray()) }
+    }
+    val camLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) engine.setVideo(true) else engine.flashMessage("Allow the camera for video")
+    }
+    fun toggleVideo() {
+        if (state.call.videoOn) engine.setVideo(false)
+        else if (granted(Manifest.permission.CAMERA)) engine.setVideo(true)
+        else camLauncher.launch(Manifest.permission.CAMERA)
     }
 
     if (!onboarded) {
@@ -134,7 +153,7 @@ private fun App(engine: MeshEngine) {
             onboarded = true
         }
     } else {
-        Home(engine, state, permissionError, onCall = { withMic(it) },
+        Home(engine, state, permissionError, onCall = { name, video -> withMic(name, video) },
             onRetryPermissions = { launcher.launch(meshPermissions()) },
             onLeave = { MeshService.stop(context); engine.leave(); onboarded = false })
     }
@@ -147,29 +166,42 @@ private fun App(engine: MeshEngine) {
     }
 
     AnimatedVisibility(state.call.phase != CallPhase.IDLE, enter = fadeIn(), exit = fadeOut()) {
-        CallScreen(state.call, engine, onAccept = { withMic("") })
+        CallScreen(state.call, engine, onAccept = { withMic("") }, onToggleVideo = { toggleVideo() })
     }
 }
 
 @Composable
-private fun CallScreen(c: CallState, engine: MeshEngine, onAccept: () -> Unit) {
+private fun CallScreen(c: CallState, engine: MeshEngine, onAccept: () -> Unit, onToggleVideo: () -> Unit) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(c.phase) { while (c.phase == CallPhase.ACTIVE) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1_000) } }
+    val frames by engine.frames.collectAsState()
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Bg1, Color.Black)))) {
+    frames.remote?.let {
+        androidx.compose.foundation.Image(it.asImageBitmap(), "Video from ${c.peer}", Modifier.fillMaxSize(),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent, Color.Black.copy(alpha = 0.6f)))))
+    }
+    frames.local?.let {
+        androidx.compose.foundation.Image(it.asImageBitmap(), "Your camera",
+            Modifier.systemBarsPadding().padding(16.dp).align(Alignment.TopEnd).size(96.dp, 128.dp).clip(RoundedCornerShape(14.dp))
+                .clickable { engine.flipCamera() },
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+    }
     Column(
-        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Bg1, Color.Black)))
+        Modifier.fillMaxSize()
             .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
             .systemBarsPadding().padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(Modifier.height(64.dp))
-        Box(Modifier.size(112.dp).clip(CircleShape).background(Accent.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
+        Spacer(Modifier.height(if (frames.remote != null) 8.dp else 64.dp))
+        if (frames.remote == null) Box(Modifier.size(112.dp).clip(CircleShape).background(Accent.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
             Text(initials(c.peer ?: "?"), color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(18.dp))
         Text(c.peer ?: "", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
         val status = when (c.phase) {
-            CallPhase.INCOMING -> if (c.video) "Incoming call (audio on Android)" else "Incoming call"
+            CallPhase.INCOMING -> if (c.video) "Incoming video call" else "Incoming call"
             CallPhase.OUTGOING -> "Ringing…"
             CallPhase.ACTIVE -> c.connectedAt?.let { duration(now - it) } ?: "Connected"
             CallPhase.IDLE -> ""
@@ -189,11 +221,14 @@ private fun CallScreen(c: CallState, engine: MeshEngine, onAccept: () -> Unit) {
                         if (c.muted) Color.White else Card, tint = if (c.muted) Color.Black else Color.White) { engine.setMuted(!c.muted) }
                     RoundAction("Speaker", Icons.Filled.VolumeUp, if (c.speaker) Color.White else Card,
                         tint = if (c.speaker) Color.Black else Color.White) { engine.setSpeaker(!c.speaker) }
+                    if (c.phase == CallPhase.ACTIVE) RoundAction("Video", if (c.videoOn) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
+                        if (c.videoOn) Color.White else Card, tint = if (c.videoOn) Color.Black else Color.White, onClick = onToggleVideo)
                     RoundAction(if (c.phase == CallPhase.OUTGOING) "Cancel" else "End", Icons.Filled.CallEnd, Alert) { engine.endCall() }
                 }
             }
         }
         Spacer(Modifier.height(24.dp))
+    }
     }
 }
 
@@ -258,7 +293,7 @@ private fun Field(label: String, value: String, onChange: (String) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Home(engine: MeshEngine, s: MeshState, permissionError: String?, onCall: (String) -> Unit,
+private fun Home(engine: MeshEngine, s: MeshState, permissionError: String?, onCall: (String, Boolean) -> Unit,
                  onRetryPermissions: () -> Unit, onLeave: () -> Unit) {
     var draft by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
@@ -296,7 +331,7 @@ private fun Home(engine: MeshEngine, s: MeshState, permissionError: String?, onC
         val crew = s.connected.map { it to false } + s.viaMesh.map { it to true }
         if (crew.isNotEmpty()) {
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(crew, key = { it.first }) { (name, via) -> BuddyChip(name, via, s, onCall = { onCall(name) }) }
+                items(crew, key = { it.first }) { (name, via) -> BuddyChip(name, via, s, onCall = { video -> onCall(name, video) }) }
             }
             Spacer(Modifier.height(10.dp))
         }
@@ -359,7 +394,7 @@ private fun StatusPill(s: MeshState) {
 }
 
 @Composable
-private fun BuddyChip(name: String, viaMesh: Boolean, s: MeshState, onCall: () -> Unit) {
+private fun BuddyChip(name: String, viaMesh: Boolean, s: MeshState, onCall: (Boolean) -> Unit) {
     val sos = name in s.emergencies
     val buddy = s.buddies[name]
     Column(
@@ -381,11 +416,18 @@ private fun BuddyChip(name: String, viaMesh: Boolean, s: MeshState, onCall: () -
             viaMesh -> Text("via mesh", color = Color.White.copy(alpha = 0.35f), fontSize = 10.sp)
         }
         Spacer(Modifier.height(8.dp))
-        Box(
-            Modifier.size(30.dp).clip(CircleShape).background(Accent.copy(alpha = 0.18f))
-                .clickable(enabled = s.call.phase == CallPhase.IDLE, onClick = onCall),
-            contentAlignment = Alignment.Center
-        ) { Icon(Icons.Filled.Call, "Call $name", tint = Accent, modifier = Modifier.size(16.dp)) }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(
+                Modifier.size(30.dp).clip(CircleShape).background(Accent.copy(alpha = 0.18f))
+                    .clickable(enabled = s.call.phase == CallPhase.IDLE) { onCall(false) },
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Filled.Call, "Call $name", tint = Accent, modifier = Modifier.size(16.dp)) }
+            Box(
+                Modifier.size(30.dp).clip(CircleShape).background(Accent.copy(alpha = 0.18f))
+                    .clickable(enabled = s.call.phase == CallPhase.IDLE) { onCall(true) },
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Filled.Videocam, "Video call $name", tint = Accent, modifier = Modifier.size(16.dp)) }
+        }
     }
 }
 

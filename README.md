@@ -6,7 +6,7 @@
 
 **Website:** https://swastikkkkk.github.io/NoBars/
 
-Offline peer-to-peer mesh for iPhone and Android. Phones find each other over Bluetooth and peer-to-peer Wi-Fi, form a mesh, and relay chat, live location and SOS alerts across multiple hops, even with the app in the background. Phones can call each other too: voice between any two phones (iPhone or Android), video between iPhones in Wi-Fi range.
+Offline peer-to-peer mesh for iPhone and Android. Phones find each other over Bluetooth and peer-to-peer Wi-Fi, form a mesh, and relay chat, live location and SOS alerts across multiple hops, even with the app in the background. Phones can call each other too: voice and video between any two phones, iPhone or Android, over Bluetooth and Wi-Fi.
 
 No internet, no cell signal, no server. Built for places where networks fall over: concerts, festivals, treks, disaster zones.
 
@@ -28,7 +28,7 @@ No internet, no cell signal, no server. Built for places where networks fall ove
 | **Store and forward** | Send with nobody around and the message is queued, then delivered the moment a buddy connects. Queued messages and chat history are saved on the phone, so closing the app loses nothing. |
 | **SOS** | One tap floods your live location to the whole group every 5 seconds, even with the screen locked. Buddies get an alert, a red pin and a compass pointing at you. Stopping SOS sends an all-clear. |
 | **Buddy map and compass** | Bearing and distance to every buddy who is sharing location. |
-| **Voice and video calls** | Calls ring like a phone call: accept, decline, busy and missed. Two iPhones with a Wi-Fi link stream PCM audio and JPEG video over `MCSession` byte streams. No WebRTC, no signalling server. |
+| **Voice and video calls** | Calls ring like a phone call: accept, decline, busy and missed. Over the mesh, voice travels as mu-law audio and video as small JPEG frames, iPhone or Android, across hops. Two iPhones with a Wi-Fi link stream full PCM audio and video over `MCSession` byte streams. No WebRTC, no signalling server. |
 | **Calls through the mesh, on any phone** | Android, Bluetooth only, or out of direct range? Audio is cut to 8 kHz mu-law, sent in signed, sealed 160 ms chunks over Wi-Fi and Bluetooth links, and played in order with a small jitter buffer. If a direct call loses Wi-Fi it carries on this way instead of dropping. |
 | **Works in the background** | Alongside MultipeerConnectivity, phones also link over Bluetooth LE, which iOS keeps running when the app is closed or the phone is locked. Chat and SOS keep relaying, and you get a notification. |
 | **Android** | A native Android app speaks the same Bluetooth LE protocol, encryption and signatures, so Android phones mesh with iPhones: chat, live location, SOS and voice calls. |
@@ -160,7 +160,7 @@ What it doesn't do: everyone with the group code can read the group's chat, sinc
 
 - **Background is Bluetooth only.** iOS suspends MultipeerConnectivity when the app isn't open, so in the background iPhones relay over Bluetooth LE: slower and shorter range. A call keeps running if you lock the phone mid-call. Open the app for the full-speed Wi-Fi mesh.
 - **A backgrounded iPhone is invisible to Android.** iOS hides background Bluetooth adverts from non-Apple phones. Android still reaches it when the iPhone has the app open, or through another phone.
-- **Video is iPhone to iPhone, direct only.** Bluetooth can't carry video, so calls with an Android phone, or through the mesh, are voice only. Each hop adds some delay, and voice over Bluetooth works best within a hop or two.
+- **Mesh video is small.** Over Bluetooth and through other phones, video is a 160 px picture at about 2 frames a second, with voice given priority. Full video needs two iPhones on direct Wi-Fi. Each hop adds some delay; calls work best within a hop or two.
 - **Up to 8 direct Wi-Fi links per iPhone** (an Apple limit per session). Bluetooth LE and multi-hop relaying are how the mesh grows past that.
 - **Names should be unique** within a group, since peers are identified by display name.
 - Range is roughly 10 to 30 m per hop on Bluetooth, more on peer-to-peer Wi-Fi, depending on walls and crowds.

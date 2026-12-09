@@ -113,6 +113,7 @@ class AndroidVectorWriter {
             MeshPacket(ttl = 1, kind = MeshPacket.Kind.HELLO, senderName = "Asha", timestamp = 784555300.0),
             MeshPacket(kind = MeshPacket.Kind.CALL, senderName = "Asha", text = "invite", to = "Arjun", timestamp = 784555400.5),
             MeshPacket(kind = MeshPacket.Kind.VOICE, senderName = "Asha", to = "Arjun", seq = 7, audio = ByteArray(160) { (it * 3).toByte() }, timestamp = 784555401.0),
+            MeshPacket(kind = MeshPacket.Kind.VIDEO, senderName = "Asha", to = "Arjun", seq = 3, audio = byteArrayOf(-1, -40, -1, -32) + ByteArray(96) { it.toByte() }, timestamp = 784555402.0),
         ).onEach { MeshCrypto.sign(it, signer) }
         val json = buildJsonObject {
             put("group", "fest24")
@@ -154,6 +155,19 @@ class MuLawTest {
         // Even at the minimum Bluetooth MTU it must split into <= 255 frames.
         assertTrue(BleFraming.split(sealed, 1, 20).size <= 255)
         assertEquals(p.audio!!.toList(), MeshCrypto.open(sealed, GroupKeys("calls").key)!!.audio!!.toList())
+    }
+
+    @Test fun videoFrameFitsBluetoothFraming() {
+        // Largest frame the camera code sends, at a typical negotiated MTU (185).
+        val p = MeshPacket(kind = MeshPacket.Kind.VIDEO, senderName = "Swastik's iPhone", to = "Pixel 8",
+            seq = 99_999, audio = ByteArray(6_000) { (it * 7).toByte() })
+        MeshCrypto.sign(p, SigningKey())
+        val sealed = MeshCrypto.seal(p, GroupKeys("calls").key)
+        assertTrue(BleFraming.split(sealed, 1, 182).size <= 255, "sealed video frame is ${sealed.size} bytes")
+        val opened = MeshCrypto.open(sealed, GroupKeys("calls").key)!!
+        assertEquals(MeshPacket.Kind.VIDEO, opened.kind)
+        assertTrue(MeshCrypto.verify(opened))
+        assertEquals(p.audio!!.toList(), opened.audio!!.toList())
     }
 
     @Test fun roundTripIsClose() {

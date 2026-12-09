@@ -231,7 +231,7 @@ final class CrossPlatformVectorTests: XCTestCase {
         }
         let v = try JSONDecoder().decode(AndroidVectors.self, from: Data(contentsOf: url))
         let key = GroupKeys(code: v.group).key
-        XCTAssertEqual(v.packets.count, 5)
+        XCTAssertEqual(v.packets.count, 6)
         for p in v.packets {
             let opened = try XCTUnwrap(MeshCrypto.open(unhex(p.sealed), with: key), "open \(p.kind)")
             XCTAssertEqual(opened.id.uuidString, p.id)

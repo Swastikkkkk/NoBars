@@ -30,6 +30,15 @@ class MeshService : Service() {
         private const val ACTION_CALL = "app.nobars.CALL"
         private const val EXTRA_ON = "on"
         @Volatile private var callActive = false
+        @Volatile private var cameraActive = false
+
+        /** Adds the camera type to the foreground service while video is on. */
+        fun setCameraActive(context: Context, on: Boolean) {
+            if (cameraActive == on) return
+            cameraActive = on
+            if (MeshEngine.instance?.state?.value?.live != true) return
+            runCatching { ContextCompat.startForegroundService(context, Intent(context, MeshService::class.java).setAction(ACTION_CALL).putExtra(EXTRA_ON, callActive)) }
+        }
 
         /** Adds the microphone type to the foreground service for the length of a call. */
         fun setCallActive(context: Context, on: Boolean) {
@@ -68,7 +77,8 @@ class MeshService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val engine = MeshEngine.get(this)
-        val mic = if (callActive && Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+        val mic = (if (callActive && Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0) or
+            (if (cameraActive && Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA else 0)
         val types = if (Build.VERSION.SDK_INT >= 30)
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or mic else 0
         runCatching { ServiceCompat.startForeground(this, Notifier.SERVICE_ID, build(this), types) }

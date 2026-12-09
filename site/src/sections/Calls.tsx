@@ -31,7 +31,7 @@ export function Calls() {
 
   return (
     <Section id="calls" eyebrow="Calls" title="Call your crew with zero bars."
-      intro="Calls ring like a normal phone call. Between two iPhones in range they go over direct Wi-Fi, with video. With an Android phone, or when your buddy is further away, the voice hops phone to phone over Bluetooth and Wi-Fi.">
+      intro="Calls ring like a normal phone call. Voice and video work between any two phones, iPhone or Android. Two iPhones in range get full video over direct Wi-Fi. Otherwise voice and a small video picture hop phone to phone over Bluetooth.">
       <div ref={root} className="grid gap-4 lg:grid-cols-[0.85fr_1.15fr]">
         <div className="reveal relative flex min-h-[320px] flex-col items-center justify-center overflow-hidden rounded-3xl border border-line bg-surface p-8">
           <div className="relative flex h-28 w-28 items-center justify-center">
@@ -73,7 +73,7 @@ export function Calls() {
             </tbody>
           </table>
           <p className="border-t border-line px-5 py-4 text-[13px] leading-relaxed text-white/45">
-            Bluetooth is fast enough for voice but not video, so calls with Android are voice only. Every extra hop adds a little delay.
+            Over Bluetooth, video is a small picture at about 2 frames a second and voice always goes first. Every extra hop adds a little delay.
           </p>
         </div>
       </div>

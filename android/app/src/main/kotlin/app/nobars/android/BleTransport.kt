@@ -39,7 +39,7 @@ class BleTransport(private val context: Context, private val listener: Listener)
         val TX: UUID = UUID.fromString("6E6F6261-7273-4D65-7368-000000000004")
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         private const val MAX_QUEUE = 400
-        private const val DROP_AUDIO_ABOVE = 24
+        const val DROP_AUDIO_ABOVE = 64
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -114,9 +114,9 @@ class BleTransport(private val context: Context, private val listener: Listener)
      * [droppable] marks live call audio: when the link is already backed up the
      * chunk is skipped rather than queued, so a call never falls behind.
      */
-    fun send(data: ByteArray, link: String, droppable: Boolean = false) {
+    fun send(data: ByteArray, link: String, droppable: Boolean = false, dropAbove: Int = DROP_AUDIO_ABOVE) {
         if (link !in up) return
-        if (droppable && (queues[link]?.size ?: 0) > DROP_AUDIO_ABOVE) return
+        if (droppable && (queues[link]?.size ?: 0) > dropAbove) return
         val addr = link.substring(2)
         val mtu = if (link.startsWith("c:")) clientMtu[addr] ?: 23 else serverMtu[addr] ?: 23
         val frames = runCatching { BleFraming.split(data, seq++, maxOf(20, mtu - 3)) }.getOrNull() ?: return

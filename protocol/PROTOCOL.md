@@ -67,7 +67,7 @@ That's CryptoKit's `ChaChaPoly.SealedBox.combined` with a 3-byte prefix. No asso
 
 ## Calls
 
-A call is a ring followed by audio. All signals are `call` packets with `to` set and the action in `text`:
+A call is a ring followed by audio, and video when either side turns the camera on. All signals are `call` packets with `to` set and the action in `text`:
 
 | `text` | Sent by | Meaning |
 |---|---|---|
@@ -81,6 +81,8 @@ A call is a ring followed by audio. All signals are `call` packets with `to` set
 Rings time out after 45 s. A mesh call ends when no `voice` arrives for 15 s; the sender keeps sending silence while muted, so a quiet line still counts as alive.
 
 `voice` audio is 8 kHz G.711 mu-law, 1280 samples (160 ms) per packet, `seq` counting up from 1. Receivers play in `seq` order, drop chunks older than the last one played, and start playback once two chunks are buffered.
+
+`video` packets carry one JPEG frame in `audio` (at most 6000 bytes, about 160 px wide, about 2 frames a second), with `to` and `seq` set like `voice`. They work between any two phones and across hops. Receivers show the newest frame, drop older `seq`s, clear the picture after 2.5 s without frames, and turn their own camera on when the first frame arrives (unless the camera isn't allowed). An incoming frame also counts as the line being alive. Relays send video only when a Bluetooth link's queue is almost empty, so voice always goes first.
 
 Direct calls (iPhone to iPhone) open one `MCSession` byte stream per direction: `nobars-voice` carries length-prefixed 48 kHz Float32 PCM frames, `nobars-video` carries length-prefixed JPEG frames. Streams are only accepted from the buddy on the call.
 
