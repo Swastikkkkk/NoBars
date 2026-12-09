@@ -1,4 +1,5 @@
-import { LuCheck, LuPhone, LuVideo } from "react-icons/lu"
+import { LuCheck } from "react-icons/lu"
+import { CallDemo } from "@/components/CallDemo"
 
 const rows: [string, string, string][] = [
   ["Rings, accept, decline, missed", "✓", "✓"],
@@ -23,20 +24,7 @@ export function Calls() {
       </div>
 
       <div className="mt-14 grid gap-4 lg:grid-cols-5">
-        <div className="reveal card relative flex min-h-[420px] flex-col items-center justify-center overflow-hidden rounded-[28px] p-8 lg:col-span-2">
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_40%,rgba(255,255,255,0.07),transparent_60%)]" />
-          <div className="relative flex h-28 w-28 items-center justify-center">
-            <span className="absolute inset-0 animate-ping rounded-full border border-white/20 [animation-duration:2.4s]" />
-            <span className="absolute inset-3 rounded-full border border-white/10" />
-            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-white text-[26px] font-semibold text-black">Z</div>
-          </div>
-          <p className="relative mt-6 text-[22px] font-semibold">Zoya</p>
-          <p className="relative mt-1 text-[14px] text-white/45">Video call · 2 hops away · encrypted</p>
-          <div className="relative mt-8 flex gap-4">
-            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/10"><LuVideo className="h-5 w-5" /></span>
-            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[#30d158] text-black"><LuPhone className="h-5 w-5" /></span>
-          </div>
-        </div>
+        <CallDemo />
 
         <div className="reveal card overflow-hidden rounded-[28px] lg:col-span-3">
           <div className="grid grid-cols-[1.4fr_1fr_1fr] border-b border-white/[0.07] px-6 py-4 text-[13px] text-white/45">
