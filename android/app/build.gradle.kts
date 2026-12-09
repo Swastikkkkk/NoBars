@@ -12,8 +12,10 @@ android {
         applicationId = "app.nobars.android"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = rootProject.file("../VERSION").readText().trim()
+        // 1.3.0 -> 10300, so every release installs as an update over the last.
+        val ver = rootProject.file("../VERSION").readText().trim()
+        versionName = ver
+        versionCode = ver.split(".").map { it.toIntOrNull() ?: 0 }.let { (a, b, c) -> a * 10000 + b * 100 + c }
     }
 
     // CI signs releases with the keystore in the ANDROID_KEYSTORE_* secrets, so

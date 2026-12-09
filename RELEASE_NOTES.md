@@ -6,6 +6,9 @@ Offline mesh chat, live location, SOS and calls for iPhone and Android. No inter
 - `NoBars.apk`: Android 10+. Open it on the phone to install.
 - `NoBars-unsigned.ipa`: iPhone, iOS 26+. Sideload with Sideloadly, or build with `scripts/install-ios.sh` on a Mac.
 
+**Fixed in 1.3.1**
+- Android updates now install cleanly over older versions (proper build numbers)
+
 **New in 1.3**
 - Redesigned app on iPhone and Android: a live mesh radar shows who you reach directly and who through other phones, with link stats and one-tap Chat, Map, Find, Call, Video and SOS
 - New dark look, stable colours for every buddy, richer chat bubbles and call screens
