@@ -2,21 +2,16 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Section } from "@/components/Section"
 
 const faqs = [
-  ["What's the easiest way to install it?", "Plug your phone into a computer, open Claude Code and paste the prompt from the Install section. Claude works out your phone and computer, runs the right installer and only asks you for taps on the phone. On Android you can also just open the APK on the phone."],
-  ["Will it work on Android?", "Yes. The Android app meshes with iPhones over Bluetooth LE, with the same encryption: chat, live location, SOS, voice and video calls, with iPhones and other Android phones."],
-  ["Is it on the App Store?", "Not yet. Right now you install it yourself: one prompt to Claude, the one-line installers, Sideloadly or Xcode. An App Store release is the goal once it's been tested properly on real crowds."],
-  ["Does it really need no internet?", "Yes. Phones talk directly over Bluetooth and peer-to-peer Wi-Fi. No cell towers, no Wi-Fi router, no servers. Turn on airplane mode, then switch Bluetooth and Wi-Fi back on, and it still works."],
-  ["How far does it reach?", "Roughly 10 to 30 metres per phone over Bluetooth, more over peer-to-peer Wi-Fi, depending on walls and crowds. Each extra phone in between extends the reach, up to 10 hops."],
-  ["Do I need to keep the app open?", "No. With the app closed or the phone locked, NoBars keeps relaying chat and SOS over Bluetooth LE and notifies you, and a call keeps going if you lock the phone mid-call. Open the app for the full-speed Wi-Fi mesh."],
-  ["Can I call someone far away through the mesh?", "Yes, on iPhone and Android. If your buddy is out of direct range, the call rings through the phones in between and the voice travels as compressed audio. Video comes through as a small picture. Expect a little delay per hop."],
-  ["Is it private?", "Your group code never leaves your phone. Every message, location and SOS is encrypted with a key made from it and signed by the phone that sent it, so outsiders can't read anything and nobody can post under your name. Nothing goes through a server, because there isn't one. Use a long code for anything private, or leave it blank to join the open mesh."],
-  ["Does it drain my battery?", "Less than streaming video. Bluetooth and Wi-Fi radios stay active while the app is open, and SOS uses GPS, so expect more drain than usual during long sessions."],
-  ["Does it cost anything?", "No. It's free, and the code is public on GitHub."],
+  ["Does it really need no internet?", "Yes. Phones talk directly over Bluetooth and Wi-Fi. No towers, no routers, no servers."],
+  ["Does it work on Android?", "Yes. iPhones and Android phones share one mesh, with chat, location, SOS and calls."],
+  ["How far does it reach?", "About 10 to 30 m per phone. Every phone in between extends it, up to 10 hops."],
+  ["Is it private?", "Everything is encrypted with your group code and signed by each phone. Nothing touches a server."],
+  ["Does it cost anything?", "No. It's free."],
 ]
 
 export function Faq() {
   return (
-    <Section id="faq" eyebrow="FAQ" title="Honest answers.">
+    <Section id="faq" eyebrow="" title="Questions.">
       <Accordion type="single" collapsible className="reveal max-w-3xl">
         {faqs.map(([q, a]) => (
           <AccordionItem key={q} value={q} className="border-line">

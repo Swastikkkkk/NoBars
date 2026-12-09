@@ -47,7 +47,7 @@ export function CallDemo() {
   const status = { ringing: "Video call · 2 hops away · encrypted", connecting: "Connecting through 2 phones…", active: `${time} · via mesh · no internet`, ended: "Call ended" }[phase]
 
   return (
-    <div ref={card} className="reveal card relative flex min-h-[460px] flex-col items-center justify-center overflow-hidden rounded-[28px] p-8 lg:col-span-2">
+    <div ref={card} className="reveal card relative flex min-h-[520px] flex-col items-center justify-center overflow-hidden rounded-[32px] p-8">
       {phase === "active" && video ? (
         <>
           <div className="absolute inset-0"><LiveVideo /></div>

@@ -1,20 +1,15 @@
-import { LuSparkles, LuUsb, LuDownload, LuSmartphone, LuCircleCheck, LuBookOpen } from "react-icons/lu"
+import { LuSmartphone, LuBookOpen } from "react-icons/lu"
+import { FaApple } from "react-icons/fa"
+import { SiAndroid } from "react-icons/si"
 import { Section } from "@/components/Section"
 import { CopyButton } from "@/components/CopyButton"
 import TextType from "@/components/TextType"
 import { CLAUDE_PROMPT, INSTALLERS, INSTALL_DOC, APK_URL, IPA_URL } from "@/lib/site"
 
-const steps = [
-  { icon: LuUsb, title: "Plug in your phone", body: "Android or iPhone, one or several at once." },
-  { icon: LuSparkles, title: "Paste the prompt", body: "Into Claude Code, or Claude with computer access." },
-  { icon: LuDownload, title: "Claude installs it", body: "Gets the right build for your phone and computer." },
-  { icon: LuCircleCheck, title: "Tap once if asked", body: "Like Trust or Allow. NoBars opens, ready to go." },
-]
-
 export function OnePrompt() {
   return (
-    <Section id="install" eyebrow="Install in one prompt" title="Paste one line. Claude does the rest."
-      intro="No hunting for files or settings. Plug your phone in, give Claude this prompt, and it installs NoBars on Android or iPhone, from Mac, Windows or Linux.">
+    <Section id="install" eyebrow="" title="Install in one prompt."
+      intro="Plug in your phone. Paste this into Claude. Done.">
       <div className="reveal overflow-hidden rounded-3xl border border-line bg-surface">
         <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
           <div className="flex items-center gap-2">
@@ -31,20 +26,12 @@ export function OnePrompt() {
         </div>
       </div>
 
-      <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {steps.map((s, i) => (
-          <div key={s.title} className="reveal rounded-2xl border border-line bg-surface/70 p-5">
-            <div className="flex items-center gap-3">
-              <span className="font-mono text-[12px] text-white/35">0{i + 1}</span>
-              <s.icon className="h-4 w-4 text-white/70" />
-            </div>
-            <div className="mt-3 text-[15px] font-semibold tracking-tight">{s.title}</div>
-            <div className="mt-1 text-[14px] leading-relaxed text-white/50">{s.body}</div>
-          </div>
-        ))}
+      <div className="reveal mt-6 flex flex-wrap items-center gap-3">
+        <a href={APK_URL} className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-[14px] font-medium text-black transition-colors hover:bg-white/90"><SiAndroid className="h-4 w-4 text-[#3ddc84]" /> Download for Android</a>
+        <a href={IPA_URL} className="inline-flex items-center gap-2 rounded-full border border-white/15 px-5 py-2.5 text-[14px] text-white/85 transition-colors hover:bg-white/5"><FaApple className="h-4 w-4" /> iPhone build</a>
       </div>
-
-      <h3 className="reveal mt-12 text-[20px] font-semibold tracking-tight">Prefer a terminal? One line each.</h3>
+      <details className="reveal group mt-8">
+        <summary className="cursor-pointer list-none text-[14px] text-white/50 transition-colors hover:text-white">Prefer a terminal? <span className="inline-block transition-transform group-open:rotate-90">›</span></summary>
       <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-3">
         {INSTALLERS.map(i => (
           <div key={i.id} className="reveal flex min-w-0 flex-col gap-3 rounded-2xl border border-line bg-surface/70 p-4 sm:flex-row sm:items-center">
@@ -58,14 +45,10 @@ export function OnePrompt() {
           </div>
         ))}
       </div>
-      <a href={INSTALL_DOC} target="_blank" rel="noreferrer"
-        className="reveal mt-5 inline-flex items-center gap-2 text-[14px] text-white/55 transition hover:text-white">
-        <LuBookOpen className="h-4 w-4" /> Full install guide, including iPhone from Windows
+      <a href={INSTALL_DOC} target="_blank" rel="noreferrer" className="mt-4 inline-flex items-center gap-2 text-[13px] text-white/45 transition-colors hover:text-white">
+        <LuBookOpen className="h-4 w-4" /> Full install guide
       </a>
-      <div className="reveal mt-6 flex flex-wrap gap-3">
-        <a href={APK_URL} className="rounded-full border border-white/12 px-4 py-2 text-[14px] text-white/75 transition hover:bg-white/5 hover:text-white">Download for Android (APK)</a>
-        <a href={IPA_URL} className="rounded-full border border-white/12 px-4 py-2 text-[14px] text-white/75 transition hover:bg-white/5 hover:text-white">Download iPhone IPA</a>
-      </div>
+      </details>
     </Section>
   )
 }

@@ -4,9 +4,9 @@ import { useGSAP } from "@gsap/react"
 import { LuSmartphone } from "react-icons/lu"
 
 const steps = [
-  { n: "01", t: "Every phone listens.", d: "NoBars finds the phones in your group nearby over Bluetooth LE and peer-to-peer Wi-Fi. iPhones and Android phones link up with each other." },
-  { n: "02", t: "Messages hop.", d: "Out of range? Your message is passed phone to phone, up to ten hops, sealed with your group key and signed so no one can fake it." },
-  { n: "03", t: "They hear you.", d: "It lands on their phone in seconds. Same for live location, SOS, and calls: voice and video travel the same way." },
+  { n: "01", t: "Phones link up." },
+  { n: "02", t: "Messages hop." },
+  { n: "03", t: "They hear you." },
 ]
 
 /** Pinned scene: a message travels across five phones as you scroll. */
@@ -31,8 +31,7 @@ export function Hops() {
     <section ref={root} id="how" className="relative scroll-mt-10">
       <div className="hops-pin flex min-h-screen flex-col justify-center py-24">
         <div className="mx-auto w-full max-w-6xl px-5">
-          <p className="text-[13px] font-medium uppercase tracking-[0.2em] text-white/40">How it works</p>
-          <h2 className="mt-4 max-w-3xl text-[40px] font-semibold leading-[1.03] sm:text-[64px]"><span className="text-metal">The crowd is the network.</span></h2>
+                    <h2 className="max-w-3xl text-[40px] font-semibold leading-[1.03] sm:text-[64px]"><span className="text-metal">The crowd is the network.</span></h2>
 
           <div className="relative mt-20 mb-20 hidden md:block">
             <div className="absolute left-0 right-0 top-1/2 h-px -translate-y-1/2 bg-white/10" />
@@ -54,8 +53,7 @@ export function Hops() {
             {steps.map((s, i) => (
               <div key={s.n} className={`hop-step hop-step-${i}`}>
                 <p className="font-mono text-[13px] text-white/35">{s.n}</p>
-                <h3 className="mt-3 text-[24px] font-semibold">{s.t}</h3>
-                <p className="mt-2 text-[16px] leading-relaxed text-white/55">{s.d}</p>
+                <h3 className="mt-2 text-[28px] font-semibold tracking-[-0.03em]">{s.t}</h3>
               </div>
             ))}
           </div>

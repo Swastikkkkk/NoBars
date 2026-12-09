@@ -36,8 +36,8 @@ export function Hero() {
           <span className="block overflow-hidden pb-1"><span className="hero-line text-metal block">No signal.</span></span>
           <span className="block overflow-hidden pb-2"><span className="hero-line block text-white/35">Still connected.</span></span>
         </h1>
-        <p className="hero-sub mx-auto mt-7 max-w-xl text-[18px] leading-relaxed text-white/60 sm:text-[20px]">
-          NoBars turns the phones around you into the network. Messages, live location, SOS, voice and video calls, over Bluetooth and Wi-Fi. No internet. No towers.
+        <p className="hero-sub mx-auto mt-6 max-w-xl text-[18px] leading-relaxed text-white/55 sm:text-[21px]">
+          Chat, location, SOS and calls. No internet. No towers.
         </p>
         <div className="hero-cta mt-9 flex flex-wrap items-center justify-center gap-3">
           <a href="#install" className="group inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 text-[15px] font-medium text-black transition-colors hover:bg-white/90">
