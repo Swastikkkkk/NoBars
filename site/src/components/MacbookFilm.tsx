@@ -24,7 +24,7 @@ export function MacbookFilm({ src, poster }: { src: string; poster: string }) {
   useGSAP(() => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
     if (reduce) { gsap.set(".mb-lid", { rotateX: 0 }); return }
-    const tl = gsap.timeline({ scrollTrigger: { trigger: root.current, start: "top 85%", end: "top 15%", scrub: 1 } })
+    const tl = gsap.timeline({ scrollTrigger: { trigger: root.current, start: "top 85%", end: "top 15%", scrub: 0.6 } })
     tl.fromTo(".mb-lid", { rotateX: -88 }, { rotateX: 0, ease: "power2.out" }, 0)
       .fromTo(".mb-all", { scale: 0.82, y: 80 }, { scale: 1, y: 0, ease: "power2.out" }, 0)
       .fromTo(".mb-glow", { opacity: 0 }, { opacity: 1 }, 0.3)

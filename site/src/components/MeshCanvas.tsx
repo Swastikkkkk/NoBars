@@ -22,7 +22,7 @@ export function MeshCanvas({ className, density = 0.00009 }: { className?: strin
       w = canvas.clientWidth; h = canvas.clientHeight
       canvas.width = w * dpr; canvas.height = h * dpr
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      const n = Math.max(40, Math.min(170, Math.round(w * h * density)))
+      const n = Math.max(36, Math.min(110, Math.round(w * h * density)))
       nodes = Array.from({ length: n }, () => ({
         x: Math.random() * w, y: Math.random() * h,
         vx: (Math.random() - 0.5) * 0.12, vy: (Math.random() - 0.5) * 0.12, r: Math.random() * 1.2 + 0.6,
@@ -54,9 +54,11 @@ export function MeshCanvas({ className, density = 0.00009 }: { className?: strin
       return out.length > 3 ? out : []
     }
 
+    let last = 0
     const frame = (t: number) => {
       raf = requestAnimationFrame(frame)
-      if (!visible) return
+      if (!visible || document.hidden || t - last < 30) return
+      last = t
       ctx.clearRect(0, 0, w, h)
       for (const n of nodes) {
         n.x += n.vx; n.y += n.vy
@@ -88,7 +90,7 @@ export function MeshCanvas({ className, density = 0.00009 }: { className?: strin
           ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke()
         }
         const a = nodes[path[hop]], b = nodes[path[hop + 1]]
-        hopT += reduce ? 1 : 0.045
+        hopT += reduce ? 1 : 0.07
         const e = Math.min(1, hopT)
         const x = a.x + (b.x - a.x) * e, y = a.y + (b.y - a.y) * e
         const g = ctx.createRadialGradient(x, y, 0, x, y, 18)

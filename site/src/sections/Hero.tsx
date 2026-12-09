@@ -23,9 +23,9 @@ export function Hero() {
       .from(".hero-phone-c", { y: 160, opacity: 0, duration: 1.4 }, "<0.08")
       .from(".hero-phone-r", { y: 120, rotate: 14, opacity: 0, duration: 1.4 }, "<0.08")
     // Phones fan out a little as you scroll away.
-    gsap.to(".hero-phone-l", { xPercent: -10, rotate: -12, scrollTrigger: { trigger: root.current, start: "top top", end: "bottom top", scrub: 1 } })
-    gsap.to(".hero-phone-r", { xPercent: 10, rotate: 12, scrollTrigger: { trigger: root.current, start: "top top", end: "bottom top", scrub: 1 } })
-    gsap.to(".hero-phone-c", { yPercent: -8, scrollTrigger: { trigger: root.current, start: "top top", end: "bottom top", scrub: 1 } })
+    gsap.to(".hero-phone-l", { xPercent: -10, rotate: -12, scrollTrigger: { trigger: root.current, start: "top top", end: "bottom top", scrub: 0.6 } })
+    gsap.to(".hero-phone-r", { xPercent: 10, rotate: 12, scrollTrigger: { trigger: root.current, start: "top top", end: "bottom top", scrub: 0.6 } })
+    gsap.to(".hero-phone-c", { yPercent: -8, scrollTrigger: { trigger: root.current, start: "top top", end: "bottom top", scrub: 0.6 } })
   }, { scope: root })
 
   return (

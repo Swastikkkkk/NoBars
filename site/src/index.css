@@ -9,7 +9,7 @@
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
-html { scroll-behavior: smooth; background: #000; color-scheme: dark; }
+html { background: #000; color-scheme: dark; }
 body { background: #000; color: #f5f5f7; font-family: var(--font-sans); -webkit-font-smoothing: antialiased; font-optical-sizing: auto; font-feature-settings: "cv11", "ss03"; }
 h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.035em; }
 ::selection { background: rgb(255 255 255 / 0.25); }
@@ -20,3 +20,4 @@ h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.035em; }
 .card { background: linear-gradient(180deg, #111113 0%, #0a0a0b 100%); border: 1px solid rgb(255 255 255 / 0.08); }
 .word { display: inline-block; }
 @keyframes fadeUp { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
+.hero-phone-l, .hero-phone-c, .hero-phone-r, .mb-lid, .mb-all, .hop-dot, .hop-fill { will-change: transform; }

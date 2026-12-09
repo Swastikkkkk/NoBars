@@ -2,6 +2,9 @@ import { useRef } from "react"
 import gsap from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"
 import { useGSAP } from "@gsap/react"
+import Lenis from "lenis"
+import "lenis/dist/lenis.css"
+import { useEffect } from "react"
 import { OnePrompt } from "@/sections/OnePrompt"
 import { Calls } from "@/sections/Calls"
 import { Film } from "@/sections/Film"
@@ -13,31 +16,50 @@ import { Faq } from "@/sections/Faq"
 import { Footer } from "@/sections/Footer"
 
 gsap.registerPlugin(ScrollTrigger)
+ScrollTrigger.config({ ignoreMobileResize: true })
 
 export default function App() {
   const root = useRef<HTMLDivElement>(null)
+  // Buttery scrolling: Lenis drives the scroll, GSAP's ticker drives Lenis, ScrollTrigger follows it.
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    const lenis = new Lenis({ duration: 1.15, easing: (t: number) => 1 - Math.pow(1 - t, 4), smoothWheel: true, wheelMultiplier: 0.9 })
+    lenis.on("scroll", ScrollTrigger.update)
+    const tick = (time: number) => lenis.raf(time * 1000)
+    gsap.ticker.add(tick)
+    gsap.ticker.lagSmoothing(0)
+    // In-page links glide instead of jumping.
+    const onClick = (e: MouseEvent) => {
+      const a = (e.target as HTMLElement).closest("a[href^='#']") as HTMLAnchorElement | null
+      if (!a) return
+      const el = document.querySelector(a.getAttribute("href")!)
+      if (el) { e.preventDefault(); lenis.scrollTo(el as HTMLElement, { offset: -20, duration: 1.4 }) }
+    }
+    document.addEventListener("click", onClick)
+    return () => { gsap.ticker.remove(tick); lenis.destroy(); document.removeEventListener("click", onClick) }
+  }, [])
   useGSAP(() => {
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
     if (reduceMotion) return
 
     gsap.utils.toArray<HTMLElement>(".reveal").forEach(el => {
       gsap.fromTo(el,
-        { y: 34, opacity: 0, rotateX: 4, transformOrigin: "center bottom" },
-        { y: 0, opacity: 1, rotateX: 0, duration: 0.9, ease: "power3.out", scrollTrigger: { trigger: el, start: "top 88%", once: true } },
+        { y: 40, opacity: 0 },
+        { y: 0, opacity: 1, duration: 1.1, ease: "expo.out", scrollTrigger: { trigger: el, start: "top 90%", once: true } },
       )
     })
 
     gsap.utils.toArray<HTMLElement>(".section-heading").forEach(heading => {
       gsap.fromTo(heading,
-        { y: 24, opacity: 0 },
-        { y: 0, opacity: 1, duration: 1, ease: "power3.out", scrollTrigger: { trigger: heading, start: "top 84%", once: true } },
+        { y: 30, opacity: 0 },
+        { y: 0, opacity: 1, duration: 1.2, ease: "expo.out", scrollTrigger: { trigger: heading, start: "top 84%", once: true } },
       )
     })
 
     gsap.utils.toArray<HTMLElement>(".section-content").forEach(content => {
       gsap.fromTo(content,
         { y: 18 },
-        { y: 0, ease: "none", scrollTrigger: { trigger: content, start: "top bottom", end: "top 40%", scrub: 1.2 } },
+        { y: 0, ease: "none", scrollTrigger: { trigger: content, start: "top bottom", end: "top 40%", scrub: true } },
       )
     })
   }, { scope: root })

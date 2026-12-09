@@ -15,7 +15,7 @@ export function Hops() {
   useGSAP(() => {
     const mm = gsap.matchMedia()
     mm.add("(min-width: 768px) and (prefers-reduced-motion: no-preference)", () => {
-      const tl = gsap.timeline({ scrollTrigger: { trigger: root.current, start: "top top", end: "+=1800", scrub: 0.8, pin: ".hops-pin" } })
+      const tl = gsap.timeline({ scrollTrigger: { trigger: root.current, start: "top top", end: "+=1800", scrub: 0.6, anticipatePin: 1, pin: ".hops-pin" } })
       gsap.set(".hop-step", { opacity: 0.25 })
       gsap.set(".hop-step-0", { opacity: 1 })
       tl.to(".hop-fill", { scaleX: 1, ease: "none", duration: 4 }, 0)
