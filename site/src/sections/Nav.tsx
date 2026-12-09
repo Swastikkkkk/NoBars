@@ -1,6 +1,7 @@
+import { LogoMark } from "@/components/Logo"
 import { useEffect, useState } from "react"
 import { LuGithub } from "react-icons/lu"
-import { REPO, asset } from "@/lib/site"
+import { REPO } from "@/lib/site"
 import { cn } from "@/lib/utils"
 
 const links = [["How it works", "#how"], ["Features", "#features"], ["Calls", "#calls"], ["Install", "#install"], ["FAQ", "#faq"]]
@@ -17,8 +18,8 @@ export function Nav() {
       <nav className={cn("mx-auto flex max-w-5xl items-center justify-between rounded-full border px-3 py-2 transition-all duration-300 sm:px-4",
         scrolled ? "border-white/10 bg-black/70 backdrop-blur-xl" : "border-transparent bg-transparent")}>
         <a href="#top" className="flex items-center gap-2.5">
-          <img src={asset("icon.png")} alt="" className="h-8 w-8 rounded-[9px]" />
-          <span className="text-[14px] font-normal">NoBars</span>
+          <LogoMark className="h-8 w-8" />
+          <span className="text-[15px] font-semibold tracking-[-0.01em]">NoBars</span>
         </a>
         <div className="hidden items-center gap-1 md:flex">
           {links.map(([l, h]) => (

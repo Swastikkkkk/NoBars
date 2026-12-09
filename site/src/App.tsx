@@ -4,6 +4,7 @@ import { ScrollTrigger } from "gsap/ScrollTrigger"
 import { useGSAP } from "@gsap/react"
 import { OnePrompt } from "@/sections/OnePrompt"
 import { Calls } from "@/sections/Calls"
+import { Film } from "@/sections/Film"
 import { Statement } from "@/sections/Statement"
 import { Hops } from "@/sections/Hops"
 import { Features } from "@/sections/Features"
@@ -48,6 +49,7 @@ export default function App() {
         <Nav />
         <main>
           <Hero />
+          <Film />
           <Statement />
           <Hops />
           <Features />
