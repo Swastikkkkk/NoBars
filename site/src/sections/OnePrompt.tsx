@@ -2,7 +2,7 @@ import { LuSparkles, LuUsb, LuDownload, LuSmartphone, LuCircleCheck, LuBookOpen 
 import { Section } from "@/components/Section"
 import { CopyButton } from "@/components/CopyButton"
 import TextType from "@/components/TextType"
-import { CLAUDE_PROMPT, INSTALLERS, INSTALL_DOC } from "@/lib/site"
+import { CLAUDE_PROMPT, INSTALLERS, INSTALL_DOC, APK_URL, IPA_URL } from "@/lib/site"
 
 const steps = [
   { icon: LuUsb, title: "Plug in your phone", body: "Android or iPhone, one or several at once." },
@@ -13,7 +13,7 @@ const steps = [
 
 export function OnePrompt() {
   return (
-    <Section id="prompt" eyebrow="Install in one prompt" title="Paste one line. Claude does the rest."
+    <Section id="install" eyebrow="Install in one prompt" title="Paste one line. Claude does the rest."
       intro="No hunting for files or settings. Plug your phone in, give Claude this prompt, and it installs NoBars on Android or iPhone, from Mac, Windows or Linux.">
       <div className="reveal overflow-hidden rounded-3xl border border-line bg-surface">
         <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
@@ -62,6 +62,10 @@ export function OnePrompt() {
         className="reveal mt-5 inline-flex items-center gap-2 text-[14px] text-white/55 transition hover:text-white">
         <LuBookOpen className="h-4 w-4" /> Full install guide, including iPhone from Windows
       </a>
+      <div className="reveal mt-6 flex flex-wrap gap-3">
+        <a href={APK_URL} className="rounded-full border border-white/12 px-4 py-2 text-[14px] text-white/75 transition hover:bg-white/5 hover:text-white">Download for Android (APK)</a>
+        <a href={IPA_URL} className="rounded-full border border-white/12 px-4 py-2 text-[14px] text-white/75 transition hover:bg-white/5 hover:text-white">Download iPhone IPA</a>
+      </div>
     </Section>
   )
 }

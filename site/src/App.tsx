@@ -3,16 +3,12 @@ import gsap from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"
 import { useGSAP } from "@gsap/react"
 import { StarsBackground } from "@/components/ui/stars-background"
-import { ShootingStars } from "@/components/ui/shooting-stars"
 import { OnePrompt } from "@/sections/OnePrompt"
 import { Calls } from "@/sections/Calls"
-import { Demo } from "@/sections/Demo"
+import { Film } from "@/sections/Film"
+import { Bento } from "@/sections/Bento"
 import { Nav } from "@/sections/Nav"
 import { Hero } from "@/sections/Hero"
-import { HowItWorks } from "@/sections/HowItWorks"
-import { Features } from "@/sections/Features"
-import { Screens } from "@/sections/Screens"
-import { Install } from "@/sections/Install"
 import { Faq } from "@/sections/Faq"
 import { Footer } from "@/sections/Footer"
 
@@ -49,20 +45,16 @@ export default function App() {
   return (
     <div ref={root} className="relative min-h-screen overflow-x-hidden">
       <div className="pointer-events-none fixed inset-0 z-0">
-        <StarsBackground starDensity={0.00012} />
-        <ShootingStars starColor="#ffffff" trailColor="#9a9aa8" minDelay={2500} maxDelay={6000} />
+        <StarsBackground starDensity={0.00008} />
       </div>
       <div className="relative z-10">
         <Nav />
         <main>
           <Hero />
-          <Demo />
-          <OnePrompt />
-          <HowItWorks />
+          <Film />
+          <Bento />
           <Calls />
-          <Features />
-          <Screens />
-          <Install />
+          <OnePrompt />
           <Faq />
         </main>
         <Footer />

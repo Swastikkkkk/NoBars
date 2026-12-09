@@ -3,7 +3,7 @@ import { LuGithub } from "react-icons/lu"
 import { REPO, asset } from "@/lib/site"
 import { cn } from "@/lib/utils"
 
-const links = [["Watch", "#demo"], ["Install", "#prompt"], ["How it works", "#how"], ["Calls", "#calls"], ["Features", "#features"], ["FAQ", "#faq"]]
+const links = [["Film", "#film"], ["Features", "#features"], ["Calls", "#calls"], ["Install", "#install"], ["FAQ", "#faq"]]
 
 export function Nav() {
   const [scrolled, setScrolled] = useState(false)

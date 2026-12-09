@@ -2,76 +2,53 @@ import { useRef } from "react"
 import gsap from "gsap"
 import { useGSAP } from "@gsap/react"
 import { LuSparkles, LuPlay } from "react-icons/lu"
-import SplitText from "@/components/SplitText"
-import { Phone } from "@/components/Phone"
 import { asset } from "@/lib/site"
-import { Spotlight } from "@/components/ui/spotlight-new"
-import ShinyText from "@/components/ShinyText"
 
 export function Hero() {
-  const root = useRef<HTMLDivElement>(null)
+  const root = useRef<HTMLElement>(null)
   useGSAP(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
-
-    gsap.from(".hero-fade", { y: 18, opacity: 0, duration: 0.9, ease: "power3.out", stagger: 0.12, delay: 0.5 })
-    gsap.from(".hero-phone", { y: 60, opacity: 0, duration: 1.4, ease: "expo.out", delay: 0.3 })
-    gsap.to(".hero-phone", {
-      yPercent: -8,
-      rotate: 2,
-      ease: "none",
-      scrollTrigger: { trigger: root.current, start: "top top", end: "bottom top", scrub: 1.4 },
-    })
-    gsap.utils.toArray<HTMLElement>(".ring").forEach((el, i) => {
-      gsap.fromTo(el, { scale: 0.55, opacity: 0.5 }, { scale: 1.5, opacity: 0, duration: 4.5, ease: "none", repeat: -1, delay: i * 1.5 })
-    })
+    const tl = gsap.timeline({ defaults: { ease: "expo.out" } })
+    tl.from(".hero-word", { yPercent: 110, duration: 1.2, stagger: 0.07 }, 0.2)
+      .from(".hero-fade", { y: 18, opacity: 0, filter: "blur(8px)", duration: 1, stagger: 0.1 }, 0.7)
+      .from(".hero-video", { scale: 1.12, opacity: 0, duration: 2.2, ease: "power2.out" }, 0)
+    gsap.to(".hero-video", { yPercent: 12, scale: 1.06, ease: "none", scrollTrigger: { trigger: root.current, start: "top top", end: "bottom top", scrub: true } })
+    gsap.to(".hero-copy", { yPercent: -18, opacity: 0, ease: "none", scrollTrigger: { trigger: root.current, start: "top top", end: "70% top", scrub: true } })
   }, { scope: root })
 
+  const line = (words: string[]) => words.map((w, i) => (
+    <span key={i} className="inline-block overflow-hidden pb-[0.08em] align-bottom"><span className="hero-word inline-block">{w}&nbsp;</span></span>
+  ))
   return (
-    <section id="top" ref={root} className="relative mx-auto grid max-w-6xl items-center gap-10 px-5 pb-12 pt-24 sm:px-8 lg:grid-cols-[1.1fr_0.9fr] lg:pt-28">
-      <div className="pointer-events-none absolute inset-0 -z-0 hidden overflow-hidden lg:block">
-        <Spotlight
-          gradientFirst="radial-gradient(68.54% 68.72% at 55.02% 31.46%, hsla(0, 0%, 100%, .07) 0, hsla(0, 0%, 100%, .02) 50%, hsla(0, 0%, 100%, 0) 80%)"
-          gradientSecond="radial-gradient(50% 50% at 50% 50%, hsla(0, 0%, 100%, .05) 0, hsla(0, 0%, 100%, .015) 80%, transparent 100%)"
-          gradientThird="radial-gradient(50% 50% at 50% 50%, hsla(0, 0%, 100%, .035) 0, hsla(0, 0%, 100%, .01) 80%, transparent 100%)"
-        />
+    <section id="top" ref={root} className="relative flex min-h-[100svh] items-center justify-center overflow-hidden">
+      <div className="absolute inset-0">
+        <video className="hero-video h-full w-full object-cover" src={asset("hero.mp4")} poster={asset("hero-poster.jpg")} autoPlay muted loop playsInline preload="auto" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#050409]/80 via-[#050409]/25 to-[#050409]" />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(5,4,9,0.55)_75%)]" />
       </div>
-      <div className="relative">
-        <a href="#calls" className="hero-fade inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-[13px]">
-          <span className="rounded-full bg-white px-1.5 py-0.5 text-[11px] font-semibold text-black">New</span>
-          <ShinyText text="Calls between Android and iPhone" color="rgba(255,255,255,0.65)" shineColor="#ffffff" speed={3} />
-        </a>
-        <SplitText
-          text="Talk when there's no signal."
-          tag="h1"
-          className="mt-6 text-[48px] font-semibold leading-[0.98] tracking-[-0.04em] text-white sm:text-[76px]"
-          splitType="words"
-          delay={70}
-          duration={1}
-          from={{ opacity: 0, y: 40 }}
-          to={{ opacity: 1, y: 0 }}
-          textAlign="left"
-          trigger="load"
-        />
-        <p className="hero-fade mt-6 max-w-xl text-[18px] leading-relaxed text-white/60">
-          NoBars links iPhones and Android phones over Bluetooth and peer-to-peer Wi-Fi into a mesh that passes messages from phone to phone.
-          Chat, share live location, send SOS and call your crew with zero bars, no internet and no server.
+      <div className="hero-copy relative mx-auto max-w-6xl px-5 pb-10 pt-28 text-center sm:px-8">
+        <div className="hero-fade mx-auto inline-flex items-center gap-2 rounded-full border border-white/15 bg-black/30 px-3.5 py-1.5 text-[13px] text-white/75 backdrop-blur-md">
+          <span className="h-1.5 w-1.5 rounded-full bg-white" /> Offline mesh for iPhone and Android
+        </div>
+        <h1 className="mt-7 text-[52px] font-semibold leading-[0.95] tracking-[-0.045em] text-white sm:text-[88px] lg:text-[112px]">
+          {line(["Talk", "when", "there's"])}<br />{line(["no", "signal."])}
+        </h1>
+        <p className="hero-fade mx-auto mt-7 max-w-xl text-[17px] leading-relaxed text-white/65 sm:text-[19px]">
+          At a sold-out show, the towers give up. NoBars turns every phone around you into the network. Chat, live location, SOS and calls. No internet.
         </p>
-        <div className="hero-fade mt-7 flex flex-wrap items-center gap-3">
-          <a href="#prompt" className="group flex items-center gap-2 rounded-full bg-white px-5 py-3 text-[15px] font-semibold text-black transition hover:bg-white/90">
+        <div className="hero-fade mt-9 flex flex-wrap items-center justify-center gap-3">
+          <a href="#install" className="flex items-center gap-2 rounded-full bg-white px-6 py-3.5 text-[15px] font-semibold text-black transition hover:bg-white/90">
             <LuSparkles className="h-4 w-4" /> Install in one prompt
           </a>
-          <a href="#demo" className="flex items-center gap-2 rounded-full border border-white/12 px-5 py-3 text-[15px] font-medium text-white/85 transition hover:bg-white/5">
-            <LuPlay className="h-4 w-4" /> Watch it work
+          <a href="#film" className="flex items-center gap-2 rounded-full border border-white/20 bg-black/30 px-6 py-3.5 text-[15px] font-medium text-white backdrop-blur-md transition hover:bg-white/10">
+            <LuPlay className="h-4 w-4" /> Watch the film
           </a>
         </div>
-        <p className="hero-fade mt-6 text-[13px] text-white/40">iPhone (iOS 26+) and Android 10+ · Needs 2+ phones · Free and open source</p>
-      </div>
-
-      <div className="relative mx-auto flex h-[560px] w-full max-w-[420px] items-center justify-center sm:h-[640px]">
-        {[0, 1, 2].map(i => (
-          <div key={i} className="ring pointer-events-none absolute aspect-square w-[118%] rounded-full border border-white/20" />
-        ))}
-        <Phone src={asset("shots/home.webp")} alt="NoBars home screen with one buddy connected" className="hero-phone relative w-[260px] sm:w-[290px]" />
+        <div className="hero-fade mt-16 flex justify-center gap-12 text-white/50">
+          {[["0", "bars needed"], ["10", "hops per message"], ["2", "platforms"]].map(([n, l]) => (
+            <div key={l}><div className="text-[28px] font-semibold tracking-tight text-white">{n}</div><div className="text-[11px] uppercase tracking-[0.18em]">{l}</div></div>
+          ))}
+        </div>
       </div>
     </section>
   )
