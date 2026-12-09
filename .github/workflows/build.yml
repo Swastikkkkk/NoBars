@@ -63,7 +63,7 @@ jobs:
 
   simulator-mesh:
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Select newest Xcode
@@ -74,7 +74,8 @@ jobs:
           xcodebuild -project NoBars.xcodeproj -scheme NoBars -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO build | tail -1
       - name: Two-simulator mesh test
-        timeout-minutes: 30
+        # Busy hosted Macs can take minutes to launch a simulator.
+        timeout-minutes: 50
         run: |
           bash Tests/sim-mesh-test.sh dd/Build/Products/Debug-iphonesimulator/NoBars.app sim-out
           grep -q "ALL MESH CHECKS PASSED" sim-out/RESULT
