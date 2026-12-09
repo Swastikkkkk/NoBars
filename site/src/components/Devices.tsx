@@ -31,10 +31,10 @@ export function AndroidPhone({ src, alt, className, time = "9:41" }: { src: stri
       <span className="absolute -right-[3px] top-[29%] h-[12%] w-[4px] rounded-r-[2px] bg-[linear-gradient(270deg,#8c8c90,#3a3a3d)]" />
       <div className="absolute inset-0 rounded-[11%/5%] bg-[linear-gradient(160deg,#c9c9cc_0%,#77777b_12%,#3c3c3f_45%,#6e6e72_88%,#bdbdc0_100%)] p-[1.4%] shadow-[0_50px_120px_-30px_rgba(0,0,0,1),0_20px_40px_-20px_rgba(0,0,0,0.8)]">
         <div className="h-full w-full rounded-[10%/4.6%] bg-[#070707] p-[2.6%]">
-          <div className="relative h-full w-full overflow-hidden rounded-[8.5%/3.9%] bg-black">
+          <div className="relative h-full w-full overflow-hidden rounded-[8.5%/3.9%] bg-black [container-type:inline-size]">
             <img src={src} alt={alt} loading="lazy" className="h-full w-full object-cover object-top" />
             {/* Android status bar over the screen's own top bar */}
-            <div className="absolute inset-x-0 top-0 flex h-[6.4%] items-center justify-between bg-[#0d0d12] px-[7%] text-[clamp(8px,1.1vw,13px)] font-medium text-white">
+            <div className="absolute inset-x-0 top-0 flex h-[6.4%] items-center justify-between bg-[#0d0d12] px-[7%] text-[6cqw] font-medium text-white">
               <span>{time}</span>
               <span className="flex items-center gap-[0.35em] opacity-90">
                 <svg viewBox="0 0 24 24" className="h-[1.1em] w-[1.1em]" fill="currentColor"><path d="M12 18.5 1.5 8a14.8 14.8 0 0 1 21 0Z" opacity=".95" /></svg>
