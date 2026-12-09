@@ -5,17 +5,17 @@
   --color-surface: #100e18;
   --color-line: rgb(255 255 255 / 0.08);
   --color-accent: #855aff;
-  --color-accent-soft: #b49cff;
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
-  --font-display: "Instrument Serif", serif;
+  --color-accent-soft: #c9bcff;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
 html { scroll-behavior: smooth; background: var(--color-bg); color-scheme: dark; }
 body { background: var(--color-bg); color: #f4f3f8; font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
-h1, h2 { font-family: var(--font-display); font-weight: 400; }
+h1, h2 { font-family: var(--font-display); font-weight: 650; letter-spacing: -0.035em; }
 .screen-rail { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.2) transparent; }
 @media (min-width: 1024px) {
   .screen-card { width: calc((100% - 72px) / 4); }
 }
-::selection { background: rgb(133 90 255 / 0.4); }
+::selection { background: rgb(255 255 255 / 0.25); }

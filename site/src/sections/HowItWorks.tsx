@@ -35,7 +35,7 @@ export function HowItWorks() {
       <div ref={root} className="reveal rounded-3xl border border-line bg-surface/60 p-6 sm:p-10">
         <div className="relative h-36 sm:h-40">
           <div className="absolute left-[8%] right-[8%] top-[28px] h-px sm:top-[34px] bg-gradient-to-r from-white/5 via-white/15 to-white/5" />
-          <div className="packet absolute top-[22px] h-3 w-3 sm:top-[28px] -translate-x-1/2 rounded-full bg-white shadow-[0_0_14px_3px_rgba(180,156,255,0.7)]" />
+          <div className="packet absolute top-[22px] h-3 w-3 sm:top-[28px] -translate-x-1/2 rounded-full bg-white shadow-[0_0_14px_3px_rgba(255,255,255,0.55)]" />
           {nodes.map((n, i) => (
             <div key={n.name} className={`node-${i} absolute top-0 flex -translate-x-1/2 flex-col items-center`} style={{ left: `${n.x}%` }}>
               <div className="node-dot flex h-14 w-14 items-center sm:h-[68px] sm:w-[68px] justify-center rounded-2xl border border-white/12 bg-white/5">

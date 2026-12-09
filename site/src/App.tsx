@@ -4,6 +4,9 @@ import { ScrollTrigger } from "gsap/ScrollTrigger"
 import { useGSAP } from "@gsap/react"
 import { StarsBackground } from "@/components/ui/stars-background"
 import { ShootingStars } from "@/components/ui/shooting-stars"
+import { OnePrompt } from "@/sections/OnePrompt"
+import { Calls } from "@/sections/Calls"
+import { Demo } from "@/sections/Demo"
 import { Nav } from "@/sections/Nav"
 import { Hero } from "@/sections/Hero"
 import { HowItWorks } from "@/sections/HowItWorks"
@@ -47,13 +50,16 @@ export default function App() {
     <div ref={root} className="relative min-h-screen overflow-x-hidden">
       <div className="pointer-events-none fixed inset-0 z-0">
         <StarsBackground starDensity={0.00012} />
-        <ShootingStars starColor="#ffffff" trailColor="#b49cff" minDelay={2500} maxDelay={6000} />
+        <ShootingStars starColor="#ffffff" trailColor="#9a9aa8" minDelay={2500} maxDelay={6000} />
       </div>
       <div className="relative z-10">
         <Nav />
         <main>
           <Hero />
+          <Demo />
+          <OnePrompt />
           <HowItWorks />
+          <Calls />
           <Features />
           <Screens />
           <Install />
