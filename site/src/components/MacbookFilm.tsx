@@ -5,13 +5,11 @@ import { LuPlay, LuVolume2, LuVolumeX, LuMaximize } from "react-icons/lu"
 
 /**
  * MacBook that opens as you scroll (in the style of Aceternity's MacbookScroll),
- * playing the launch film on its screen. The film is vertical, so it sits at
- * full height with a blurred copy of itself behind, never cropped.
+ * playing the 16:10 launch film edge to edge on its screen.
  */
 export function MacbookFilm({ src, poster }: { src: string; poster: string }) {
   const root = useRef<HTMLDivElement>(null)
   const v = useRef<HTMLVideoElement>(null)
-  const bg = useRef<HTMLVideoElement>(null)
   const [started, setStarted] = useState(false)
   const [muted, setMuted] = useState(true)
 
@@ -26,20 +24,18 @@ export function MacbookFilm({ src, poster }: { src: string; poster: string }) {
 
   // Play silently in view, pause when scrolled away.
   useEffect(() => {
-    const el = v.current!, b = bg.current!
+    const el = v.current!
     const io = new IntersectionObserver(([e]) => {
-      if (e.isIntersecting) { void el.play().catch(() => {}); void b.play().catch(() => {}) } else { el.pause(); b.pause() }
+      if (e.isIntersecting) void el.play().catch(() => {}); else el.pause()
     }, { threshold: 0.4 })
     io.observe(el)
-    const sync = () => { if (Math.abs(b.currentTime - el.currentTime) > 0.3) b.currentTime = el.currentTime }
-    el.addEventListener("timeupdate", sync)
-    return () => { io.disconnect(); el.removeEventListener("timeupdate", sync) }
+    return () => io.disconnect()
   }, [])
 
   const playWithSound = () => {
-    const el = v.current!, b = bg.current!
-    el.currentTime = 0; b.currentTime = 0; el.muted = false
-    void el.play(); void b.play(); setMuted(false); setStarted(true)
+    const el = v.current!
+    el.currentTime = 0; el.muted = false
+    void el.play(); setMuted(false); setStarted(true)
   }
   const toggle = () => { const el = v.current!; el.muted = !el.muted; setMuted(el.muted) }
   const fullscreen = () => { const el = v.current!; el.muted = false; setMuted(false); setStarted(true); void el.play(); void el.requestFullscreen?.() }
@@ -54,11 +50,8 @@ export function MacbookFilm({ src, poster }: { src: string; poster: string }) {
             <div className="relative aspect-[16/10] overflow-hidden rounded-[10px] bg-black">
               {/* notch */}
               <div className="absolute left-1/2 top-0 z-20 h-[14px] w-[16%] -translate-x-1/2 rounded-b-[8px] bg-[#141416]" />
-              <video ref={bg} src={src} muted loop playsInline preload="metadata" aria-hidden
-                className="absolute inset-0 h-full w-full scale-125 object-cover opacity-90 blur-3xl saturate-150" />
-              <div className="absolute inset-0 bg-black/15" />
               <video ref={v} src={src} poster={poster} muted loop playsInline preload="metadata"
-                className="relative mx-auto block h-full object-contain" />
+                className="block h-full w-full object-cover" />
               {!started && (
                 <button type="button" onClick={playWithSound} aria-label="Play the film with sound"
                   className="group absolute inset-0 z-10 flex items-center justify-center bg-black/10 transition-colors hover:bg-black/30">

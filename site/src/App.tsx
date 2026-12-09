@@ -5,7 +5,6 @@ import { useGSAP } from "@gsap/react"
 import { OnePrompt } from "@/sections/OnePrompt"
 import { Calls } from "@/sections/Calls"
 import { Film } from "@/sections/Film"
-import { Statement } from "@/sections/Statement"
 import { Hops } from "@/sections/Hops"
 import { Features } from "@/sections/Features"
 import { Nav } from "@/sections/Nav"
@@ -50,7 +49,6 @@ export default function App() {
         <main>
           <Hero />
           <Film />
-          <Statement />
           <Hops />
           <Features />
           <Calls />

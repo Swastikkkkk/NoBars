@@ -1,8 +1,9 @@
 import { useRef } from "react"
 import gsap from "gsap"
 import { useGSAP } from "@gsap/react"
-import { LuArrowRight, LuApple, LuPlay } from "react-icons/lu"
-import { DiAndroid } from "react-icons/di"
+import { LuArrowRight, LuPlay } from "react-icons/lu"
+import { FaApple } from "react-icons/fa"
+import { SiAndroid } from "react-icons/si"
 import { MeshCanvas } from "@/components/MeshCanvas"
 import { Phone } from "@/components/Phone"
 import { asset } from "@/lib/site"
@@ -43,12 +44,12 @@ export function Hero() {
             <LuPlay className="h-3.5 w-3.5" /> Watch the film
           </a>
         </div>
-        <div className="hero-cta mt-5 flex items-center justify-center gap-5 text-[13px] text-white/40">
-          <span className="inline-flex items-center gap-1.5"><LuApple className="h-4 w-4" /> iPhone</span>
+        <div className="hero-cta mt-6 flex items-center justify-center gap-5 text-[14px] text-white/55">
+          <span className="inline-flex items-center gap-2"><FaApple className="h-[18px] w-[18px] text-white/70" /> iPhone</span>
           <span className="h-3 w-px bg-white/15" />
-          <span className="inline-flex items-center gap-1.5"><DiAndroid className="h-4 w-4" /> Android</span>
+          <span className="inline-flex items-center gap-2"><SiAndroid className="h-[18px] w-[18px] text-[#3ddc84]" /> Android</span>
           <span className="h-3 w-px bg-white/15" />
-          <span>Free and open source</span>
+          <span>Free</span>
         </div>
       </div>
 
