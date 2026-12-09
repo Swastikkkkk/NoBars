@@ -209,7 +209,20 @@ extension MeshBLETransport: CBCentralManagerDelegate, CBPeripheralDelegate {
     nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
         MainActor.assumeIsolated {
             onNote("Bluetooth (scan): \(central.state == .poweredOn ? "on" : "off")")
-            if central.state == .poweredOn { startScanning() }
+            if central.state == .poweredOn {
+                // Peripherals restored after a relaunch: pick up where they were.
+                for (id, p) in peripherals where !up.contains(id) {
+                    switch p.state {
+                    case .connected: p.discoverServices([Self.serviceUUID])
+                    case .disconnected: forget(id)
+                    default: break
+                    }
+                }
+                startScanning()
+            } else {
+                // Powered off: Core Bluetooth drops every link without telling us.
+                for id in Array(peripherals.keys) { forget(id) }
+            }
         }
     }
 
@@ -229,6 +242,15 @@ extension MeshBLETransport: CBCentralManagerDelegate, CBPeripheralDelegate {
             peripherals[id] = peripheral
             peripheral.delegate = self
             central.connect(peripheral, options: nil)
+            // A connection that never completes (phone walked away) would block
+            // this phone from being found again: give up after 15 s.
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(15))
+                guard let self, let p = self.peripherals[id], !self.up.contains(id) else { return }
+                self.central?.cancelPeripheralConnection(p)
+                self.forget(id)
+                self.central?.stopScan(); self.startScanning()
+            }
         }
     }
 
@@ -320,7 +342,10 @@ extension MeshBLETransport: CBPeripheralManagerDelegate {
     nonisolated func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
         MainActor.assumeIsolated {
             onNote("Bluetooth (advertise): \(peripheral.state == .poweredOn ? "on" : "off")")
-            if peripheral.state == .poweredOn { startAdvertising() } else { serviceAdded = false }
+            if peripheral.state == .poweredOn { startAdvertising() } else {
+                serviceAdded = false
+                for id in Array(centrals.keys) { centrals[id] = nil; linkDown(id) }
+            }
         }
     }
 

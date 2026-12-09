@@ -26,6 +26,7 @@ nonisolated final class RelayCallAudio: @unchecked Sendable {
     private var queued = 0
     private var muted = false
     private let playbackGain: Float = 2.0
+    private var observers: [NSObjectProtocol] = []
 
     init(onChunk: @escaping (Data) -> Void) {
         self.onChunk = onChunk
@@ -53,12 +54,37 @@ nonisolated final class RelayCallAudio: @unchecked Sendable {
         }
         engine.prepare()
         do { try engine.start() } catch { callLog.error("relay audio engine failed: \(error.localizedDescription, privacy: .public)") }
+        // AirPods connecting, a route change or another call stops the engine: start it again.
+        let nc = NotificationCenter.default
+        observers.append(nc.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            self?.restartEngine()
+        })
+        observers.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init)
+            if type == .ended { self?.restartEngine() }
+        })
         // Playback starts once two chunks are queued (see `play`), which
         // absorbs the jitter of packets hopping through the mesh.
         callLog.info("relay call audio started")
     }
 
+    private func restartEngine() {
+        let input = engine.inputNode
+        input.removeTap(onBus: 0)
+        let inFormat = input.inputFormat(forBus: 0)
+        guard inFormat.sampleRate > 0 else { return }
+        converter = AVAudioConverter(from: inFormat, to: netFormat)
+        input.installTap(onBus: 0, bufferSize: 2048, format: inFormat) { [weak self] buffer, _ in self?.capture(buffer) }
+        try? AVAudioSession.sharedInstance().setActive(true)
+        engine.prepare()
+        try? engine.start()
+        lock.lock(); queued = 0; lock.unlock()
+        callLog.info("relay call audio restarted after a route change")
+    }
+
     func stop() {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        observers.removeAll()
         player.stop()
         engine.inputNode.removeTap(onBus: 0)
         if engine.isRunning { engine.stop() }
@@ -95,7 +121,10 @@ nonisolated final class RelayCallAudio: @unchecked Sendable {
         lock.lock()
         // Skip chunks that arrive after a later one, and don't let a backlog build up.
         let late = seq <= lastPlayedSeq && lastPlayedSeq - seq < 10_000
-        let backlog = queued > 6
+        let backlog = queued > 4
+        // Everything queued has played (a gap): pause, so playback waits for two
+        // chunks again instead of stuttering one chunk at a time.
+        let starved = queued == 0
         if !late && !backlog { lastPlayedSeq = seq; queued += 1 }
         lock.unlock()
         guard !late && !backlog,
@@ -104,6 +133,7 @@ nonisolated final class RelayCallAudio: @unchecked Sendable {
         buffer.frameLength = AVAudioFrameCount(data.count)
         for (i, b) in data.enumerated() { ch[0][i] = max(-1, min(1, MuLaw.decode(b) * playbackGain)) }
         if !engine.isRunning { try? engine.start() }
+        if starved && player.isPlaying { player.pause() }
         player.scheduleBuffer(buffer) { [weak self] in
             guard let self else { return }
             self.lock.lock(); self.queued -= 1; self.lock.unlock()

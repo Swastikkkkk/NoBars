@@ -61,6 +61,9 @@ class BleTransport(private val context: Context, private val listener: Listener)
     private val serverDevices = HashMap<String, BluetoothDevice>()  // address -> device
     private val serverMtu = HashMap<String, Int>()
     private var notifying: String? = null                           // one notification in flight
+    private var notifyingSince = 0L
+    private val writingSince = HashMap<String, Long>()
+    private var fastMode = false
 
     // Shared
     private val up = HashSet<String>()
@@ -71,6 +74,19 @@ class BleTransport(private val context: Context, private val listener: Listener)
 
     val isRunning get() = running
 
+    /** Frees a write or notification whose completion callback never came, so the link doesn't stall. */
+    private val watchdog = object : Runnable {
+        override fun run() {
+            if (!running) return
+            val now = System.currentTimeMillis()
+            writingSince.entries.filter { now - it.value > 1_000 }.map { it.key }.forEach { addr ->
+                writing -= addr; writingSince -= addr; pump("c:$addr")
+            }
+            if (notifying != null && now - notifyingSince > 1_000) { notifying = null; pumpAllServer() }
+            main.postDelayed(this, 1_000)
+        }
+    }
+
     fun start() {
         if (running) return
         val a = adapter ?: return listener.onNote("No Bluetooth on this phone")
@@ -79,6 +95,8 @@ class BleTransport(private val context: Context, private val listener: Listener)
         openServer()
         startAdvertising()
         startScan()
+        main.removeCallbacks(watchdog)
+        main.postDelayed(watchdog, 1_000)
     }
 
     fun stop() {
@@ -90,7 +108,8 @@ class BleTransport(private val context: Context, private val listener: Listener)
         runCatching { server?.close() }
         server = null
         up.toList().forEach { listener.onLinkDown(it) }
-        clients.clear(); clientMtu.clear(); clientInfoOk.clear(); writing.clear()
+        clients.clear(); clientMtu.clear(); clientInfoOk.clear(); writing.clear(); writingSince.clear()
+        main.removeCallbacks(watchdog)
         serverDevices.clear(); serverMtu.clear(); up.clear(); reassemblers.clear(); queues.clear(); early.clear()
         notifying = null
     }
@@ -136,6 +155,7 @@ class BleTransport(private val context: Context, private val listener: Listener)
             val rx = gatt.getService(SERVICE)?.getCharacteristic(RX) ?: return
             val frame = q.removeFirst()
             writing += addr
+            writingSince[addr] = System.currentTimeMillis()
             val ok = if (Build.VERSION.SDK_INT >= 33) {
                 gatt.writeCharacteristic(rx, frame, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) == BluetoothStatusCodes.SUCCESS
             } else {
@@ -146,13 +166,14 @@ class BleTransport(private val context: Context, private val listener: Listener)
                 @Suppress("DEPRECATION")
                 gatt.writeCharacteristic(rx)
             }
-            if (!ok) { writing -= addr; q.addFirst(frame); main.postDelayed({ pump(link) }, 30) }
+            if (!ok) { writing -= addr; writingSince -= addr; q.addFirst(frame); main.postDelayed({ pump(link) }, 30) }
         } else {
             if (notifying != null) return
             val device = serverDevices[addr] ?: return
             val tx = txChar ?: return
             val frame = q.removeFirst()
             notifying = link
+            notifyingSince = System.currentTimeMillis()
             val ok = if (Build.VERSION.SDK_INT >= 33) {
                 server?.notifyCharacteristicChanged(device, tx, false, frame) == BluetoothStatusCodes.SUCCESS
             } else {
@@ -168,7 +189,13 @@ class BleTransport(private val context: Context, private val listener: Listener)
     /** During calls: shortest connection interval and 2M PHY for more throughput. */
     @SuppressLint("MissingPermission")
     fun setFastMode(on: Boolean) {
-        clients.values.forEach { gatt ->
+        fastMode = on
+        clients.values.forEach { applyFastMode(it, on) }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun applyFastMode(gatt: BluetoothGatt, on: Boolean) {
+        run {
             runCatching {
                 gatt.requestConnectionPriority(if (on) BluetoothGatt.CONNECTION_PRIORITY_HIGH else BluetoothGatt.CONNECTION_PRIORITY_BALANCED)
                 if (on) gatt.setPreferredPhy(BluetoothDevice.PHY_LE_2M_MASK, BluetoothDevice.PHY_LE_2M_MASK, BluetoothDevice.PHY_OPTION_NO_PREFERRED)
@@ -182,6 +209,7 @@ class BleTransport(private val context: Context, private val listener: Listener)
 
     private fun linkUp(link: String) {
         if (!up.add(link)) return
+        if (fastMode && link.startsWith("c:")) clients[link.substring(2)]?.let { applyFastMode(it, true) }
         listener.onLinkUp(link)
         early.remove(link)?.forEach { listener.onData(it, link) }
     }
@@ -298,12 +326,18 @@ class BleTransport(private val context: Context, private val listener: Listener)
         val addr = device.address
         if (!running || clients.containsKey(addr) || serverDevices.containsKey(addr)) return
         if ((cooldown[addr] ?: 0) > System.currentTimeMillis()) return
-        clients[addr] = device.connectGatt(context, false, clientCallback, BluetoothDevice.TRANSPORT_LE)
+        val gatt = device.connectGatt(context, false, clientCallback, BluetoothDevice.TRANSPORT_LE) ?: return
+        clients[addr] = gatt
+        // Give up on a connection that never completes, so the phone can be found again.
+        main.postDelayed({ if (clients[addr] === gatt && "c:$addr" !in up) { runCatching { gatt.disconnect() }; forgetClient(addr) } }, 15_000)
     }
 
     private fun forgetClient(addr: String) {
         clients.remove(addr)?.close()
-        clientMtu.remove(addr); clientInfoOk.remove(addr); writing.remove(addr)
+        clientMtu.remove(addr); clientInfoOk.remove(addr); writing.remove(addr); writingSince.remove(addr)
+        // A connection that failed before the link came up (out of range, GATT 133):
+        // back off briefly instead of retrying on every scan result.
+        if ("c:$addr" !in up && (cooldown[addr] ?: 0) < System.currentTimeMillis()) cooldown[addr] = System.currentTimeMillis() + 5_000
         linkDown("c:$addr")
     }
 

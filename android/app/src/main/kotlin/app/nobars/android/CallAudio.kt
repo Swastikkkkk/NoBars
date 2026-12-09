@@ -56,7 +56,7 @@ class CallAudio(context: Context, private val onChunk: (ByteArray) -> Unit) {
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                 .setAudioFormat(AudioFormat.Builder().setSampleRate(rate)
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                .setBufferSizeInBytes(maxOf(minPlay, chunkBytes * 4))
+                .setBufferSizeInBytes(maxOf(minPlay, chunkBytes * 2))
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
         }.getOrNull()
@@ -78,6 +78,7 @@ class CallAudio(context: Context, private val onChunk: (ByteArray) -> Unit) {
 
     fun stop() {
         running = false
+        runCatching { record?.stop() } // unblocks the mic thread's read
         micThread?.join(300); playThread?.join(300)
         micThread = null; playThread = null
         runCatching { record?.stop() }; record?.release(); record = null
@@ -113,8 +114,10 @@ class CallAudio(context: Context, private val onChunk: (ByteArray) -> Unit) {
     fun play(data: ByteArray, seq: Int) {
         synchronized(lock) {
             val late = seq <= lastSeq && lastSeq - seq < 10_000
-            if (late || playQueue.size > 6) return
+            if (late) return
             lastSeq = seq
+            // Falling behind (a burst after a stall): drop the oldest so delay never builds up.
+            while (playQueue.size >= 4) playQueue.poll()
         }
         playQueue.offer(ShortArray(data.size) { i ->
             ((MuLaw.decode(data[i]) * GAIN).coerceIn(-1f, 1f) * 32_767).toInt().toShort()
@@ -138,12 +141,15 @@ class CallAudio(context: Context, private val onChunk: (ByteArray) -> Unit) {
     }
 
     private fun playLoop(out: AudioTrack) {
-        while (running && playQueue.size < 2) Thread.sleep(20)
-        if (!running) return
         runCatching { out.play() }
         while (running) {
-            val chunk = playQueue.poll(200, TimeUnit.MILLISECONDS) ?: continue
-            out.write(chunk, 0, chunk.size)
+            // Buffer two chunks before playing, and again after every gap, so
+            // audio resumes smoothly instead of stuttering chunk by chunk.
+            while (running && playQueue.size < 2) Thread.sleep(10)
+            while (running) {
+                val chunk = playQueue.poll(250, TimeUnit.MILLISECONDS) ?: break
+                out.write(chunk, 0, chunk.size)
+            }
         }
     }
 

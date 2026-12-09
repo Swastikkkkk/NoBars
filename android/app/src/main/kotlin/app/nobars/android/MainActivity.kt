@@ -117,6 +117,20 @@ private fun App(engine: MeshEngine) {
     }
 
     // Target of the call waiting on permissions: "" answers the incoming call.
+    // Bluetooth switched on while the mesh is off: start it without a tap.
+    val latestOnboarded by rememberUpdatedState(onboarded)
+    DisposableEffect(Unit) {
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context, i: android.content.Intent) {
+                val on = i.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, -1) == android.bluetooth.BluetoothAdapter.STATE_ON
+                if (on && latestOnboarded && engine.state.value.live.not() && bluetoothGranted()) MeshService.start(context)
+            }
+        }
+        ContextCompat.registerReceiver(context, r, android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { runCatching { context.unregisterReceiver(r) } }
+    }
+
     var pendingCall by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     fun placeCall(target: String, video: Boolean) {
         if (target.isEmpty()) engine.acceptCall() else engine.startCall(target, video)

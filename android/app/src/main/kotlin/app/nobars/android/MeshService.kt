@@ -89,8 +89,9 @@ class MeshService : Service() {
             }
             .onFailure {
                 // Location permission missing: run as connected-device only.
-                if (Build.VERSION.SDK_INT >= 30) ServiceCompat.startForeground(this, Notifier.SERVICE_ID, build(this),
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+                if (Build.VERSION.SDK_INT >= 30) runCatching {
+                    ServiceCompat.startForeground(this, Notifier.SERVICE_ID, build(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+                }.onFailure { stopSelf(); return START_NOT_STICKY } // not allowed to start from the background right now
             }
         engine.start()
         // Nothing to run without Bluetooth; the app offers a Start button instead.

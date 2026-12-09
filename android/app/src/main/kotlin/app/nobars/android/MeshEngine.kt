@@ -151,8 +151,34 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
         update { it.copy(name = n) }
     }
 
+    /** Bluetooth switched off or back on while the mesh is live: drop links, then rejoin by itself. */
+    private val btReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: android.content.Intent) {
+            if (!_state.value.live) return
+            when (i.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, -1)) {
+                android.bluetooth.BluetoothAdapter.STATE_TURNING_OFF, android.bluetooth.BluetoothAdapter.STATE_OFF -> if (ble.isRunning) {
+                    ble.stop()
+                    nameByLink.clear(); unverified.clear()
+                    refreshConnected()
+                    flash("Bluetooth is off. Turn it on to stay in the mesh")
+                }
+                android.bluetooth.BluetoothAdapter.STATE_ON -> if (!ble.isRunning) {
+                    ble.start()
+                    note("Bluetooth back on, rejoining the mesh")
+                }
+            }
+        }
+    }
+    private var btReceiverOn = false
+
     fun start() {
         if (_state.value.live) return
+        if (!btReceiverOn) {
+            androidx.core.content.ContextCompat.registerReceiver(context, btReceiver,
+                android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+            btReceiverOn = true
+        }
         ble.start()
         update { it.copy(live = ble.isRunning) }
         if (ble.isRunning) note("Mesh live as ${_state.value.name}")
@@ -162,6 +188,7 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
     fun stop() {
         endCall(notice = null)
         stopSos()
+        if (btReceiverOn) { runCatching { context.unregisterReceiver(btReceiver) }; btReceiverOn = false }
         ble.stop()
         nameByLink.clear(); unverified.clear()
         update { it.copy(live = false, connected = emptyList(), viaMesh = emptyList()) }
