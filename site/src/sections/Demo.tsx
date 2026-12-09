@@ -21,7 +21,7 @@ export function Demo() {
     setMuted(v.muted)
   }
   return (
-    <Section id="demo" eyebrow="Watch" title="One minute, zero bars."
+    <Section id="demo" eyebrow="Watch" title="Zero bars. Still talking."
       intro="What NoBars does, start to finish. Tap for sound.">
       <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,380px)_1fr]">
         <div className="reveal relative mx-auto w-full max-w-[380px] overflow-hidden rounded-[2rem] border border-line bg-black shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)]">
