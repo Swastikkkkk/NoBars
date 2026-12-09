@@ -27,6 +27,21 @@ class MeshService : Service() {
             context.stopService(Intent(context, MeshService::class.java))
         }
 
+        private const val ACTION_CALL = "app.nobars.CALL"
+        private const val EXTRA_ON = "on"
+        @Volatile private var callActive = false
+
+        /** Adds the microphone type to the foreground service for the length of a call. */
+        fun setCallActive(context: Context, on: Boolean) {
+            if (callActive == on) return
+            callActive = on
+            if (MeshEngine.instance?.state?.value?.live != true) return
+            runCatching {
+                ContextCompat.startForegroundService(context,
+                    Intent(context, MeshService::class.java).setAction(ACTION_CALL).putExtra(EXTRA_ON, on))
+            }
+        }
+
         fun refreshNotification(context: Context) {
             if (MeshEngine.instance?.state?.value?.live != true) return
             runCatching { NotificationManagerCompat.from(context).notify(Notifier.SERVICE_ID, build(context)) }
@@ -53,9 +68,15 @@ class MeshService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val engine = MeshEngine.get(this)
+        val mic = if (callActive && Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
         val types = if (Build.VERSION.SDK_INT >= 30)
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or mic else 0
         runCatching { ServiceCompat.startForeground(this, Notifier.SERVICE_ID, build(this), types) }
+            .recoverCatching {
+                // Microphone not allowed in the background yet: keep the mesh types.
+                if (mic == 0) throw it
+                ServiceCompat.startForeground(this, Notifier.SERVICE_ID, build(this), types and mic.inv())
+            }
             .onFailure {
                 // Location permission missing: run as connected-device only.
                 if (Build.VERSION.SDK_INT >= 30) ServiceCompat.startForeground(this, Notifier.SERVICE_ID, build(this),

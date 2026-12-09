@@ -128,7 +128,7 @@ final class MeshConnectivityManager: NSObject {
         voice.attach(session: session)
         loadGroupState()
         setUpBLE()
-        setUpRelayCalls()
+        setUpCalls()
         expiryTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(15))
@@ -173,24 +173,25 @@ final class MeshConnectivityManager: NSObject {
         ble.onData = { [weak self] data, id in self?.handleIncoming(data: data, from: .ble(id)) }
     }
 
-    // MARK: Relayed calls
+    // MARK: Call plumbing
 
-    private func setUpRelayCalls() {
+    private func setUpCalls() {
         voice.sendRelayAudio = { [weak self] chunk, seq in
             guard let self, let peer = self.voice.activePeer else { return }
             var packet = MeshRelayPacket(kind: .voice, senderName: self.myName, to: peer, seq: seq, audio: chunk)
             MeshCrypto.sign(&packet, with: self.signingKey)
             self.router.markOwn(packet)
-            self.broadcast(packet, excluding: nil, fastOnly: true)
+            self.sendAddressed(packet, excluding: nil)
         }
-        voice.sendRelayEnd = { [weak self] peer in self?.sendCallSignal("end", to: peer) }
+        voice.sendSignal = { [weak self] action, peer in self?.sendCallSignal(action, to: peer) }
+        voice.onNotice = { [weak self] text in self?.flashToast(text) }
     }
 
     private func sendCallSignal(_ action: String, to peer: String) {
         var packet = MeshRelayPacket(kind: .call, senderName: myName, text: action, to: peer)
         MeshCrypto.sign(&packet, with: signingKey)
         router.markOwn(packet)
-        broadcast(packet, excluding: nil, fastOnly: true)
+        sendAddressed(packet, excluding: nil)
     }
 
     /// Every buddy name with a verified direct link, in the order they joined.
@@ -592,64 +593,96 @@ final class MeshConnectivityManager: NSObject {
 
     // MARK: Calls
 
-    /// Calls run point-to-point over a direct link, so the buddy must be in range.
+    /// True when a video call to `name` can run: both iPhones, direct Wi-Fi link.
+    func canVideoCall(_ name: String) -> Bool { peerIDsByName[name] != nil }
+
+    /// Rings `peerName` through the mesh. Works over any link, to iPhone or Android.
     func startCall(with peerName: String, video: Bool = false) {
-        guard let peerID = peerIDsByName[peerName] else {
-            startRelayCall(with: peerName, video: video)
-            return
-        }
-        Task {
-            if AVAudioApplication.shared.recordPermission == .undetermined {
-                _ = await AVAudioApplication.requestRecordPermission()
-            }
-            guard AVAudioApplication.shared.recordPermission == .granted else {
-                flashToast("Allow Microphone in Settings to call")
-                return
-            }
-            voice.startCall(to: peerID, session: session)
-            if video { voice.enableVideo() }
-        }
-    }
-
-    func endCall() { voice.endCall() }
-
-    /// Calls a buddy who's only reachable through other phones. Audio hops
-    /// over Wi-Fi links only; Bluetooth LE is too slow for voice.
-    private func startRelayCall(with peerName: String, video: Bool) {
+        guard !voice.isInCall else { return }
         guard connectedPeers.contains(peerName) || meshBuddies.contains(peerName) else {
             flashToast("\(peerName) isn't reachable right now"); return
         }
-        guard !peerIDsByName.isEmpty else {
-            flashToast("Calls need a Wi-Fi link to someone. Bluetooth-only is too slow."); return
-        }
         Task {
-            if AVAudioApplication.shared.recordPermission == .undetermined {
-                _ = await AVAudioApplication.requestRecordPermission()
-            }
-            guard AVAudioApplication.shared.recordPermission == .granted else {
+            guard await Self.microphoneAllowed() else {
                 flashToast("Allow Microphone in Settings to call"); return
             }
-            if video { flashToast("Video needs \(peerName) in direct range. Calling with audio.") }
-            voice.startRelayCall(with: peerName)
-            sendCallSignal("invite", to: peerName)
-            note("Relay call to \(peerName)")
+            if video, AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
+                _ = await AVCaptureDevice.requestAccess(for: .video)
+            }
+            guard !voice.isInCall else { return }
+            voice.beginOutgoing(to: peerName, video: video)
+            sendCallSignal(video ? "invite-video" : "invite", to: peerName)
+            note("Calling \(peerName)")
+        }
+    }
+
+    /// Answers the ringing call. Direct Wi-Fi when we have it, mesh audio otherwise.
+    func acceptCall() {
+        guard voice.phase == .incoming, let peer = voice.activePeer else { return }
+        Task {
+            guard await Self.microphoneAllowed() else {
+                flashToast("Allow Microphone in Settings to answer")
+                voice.endCall()
+                return
+            }
+            if voice.wantsVideo, AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
+                _ = await AVCaptureDevice.requestAccess(for: .video)
+            }
+            guard voice.phase == .incoming, voice.activePeer == peer else { return }
+            if let peerID = peerIDsByName[peer] {
+                sendCallSignal("accept-direct", to: peer)
+                voice.connectDirect(peerID: peerID, session: session)
+            } else {
+                sendCallSignal("accept", to: peer)
+                voice.connectRelay()
+            }
+            note("On a call with \(peer)")
+        }
+    }
+
+    func declineCall() { voice.endCall() }
+
+    func endCall() { voice.endCall() }
+
+    private static func microphoneAllowed() async -> Bool {
+        switch AVAudioApplication.shared.recordPermission {
+        case .granted: return true
+        case .undetermined: return await AVAudioApplication.requestRecordPermission()
+        default: return false
         }
     }
 
     // MARK: Relay
 
     /// Seals and sends to every verified neighbour except `excluding`.
-    /// `fastOnly` keeps call traffic off Bluetooth LE links, which can't carry it.
-    private func broadcast(_ packet: MeshRelayPacket, excluding: MeshLink?, fastOnly: Bool = false) {
+    private func broadcast(_ packet: MeshRelayPacket, excluding: MeshLink?) {
         guard let data = MeshCrypto.seal(packet, with: groupKeys.key) else { return }
+        let voiceChunk = packet.kind == .voice
         let mcTargets = peerIDsByName.values.filter { MeshLink.mc($0) != excluding }
         if !mcTargets.isEmpty {
-            try? session.send(data, toPeers: Array(mcTargets), with: packet.kind == .voice ? .unreliable : .reliable)
+            try? session.send(data, toPeers: Array(mcTargets), with: voiceChunk ? .unreliable : .reliable)
         }
-        guard !fastOnly else { return }
         for id in bleNameByLink.keys where MeshLink.ble(id) != excluding {
-            ble.send(data, to: id)
+            ble.send(data, to: id, droppable: voiceChunk)
         }
+    }
+
+    /// Call traffic: straight to the addressee when they're a neighbour (the
+    /// faster link wins), otherwise flooded through the mesh like anything else.
+    private func sendAddressed(_ packet: MeshRelayPacket, excluding: MeshLink?) {
+        guard let to = packet.to else { broadcast(packet, excluding: excluding); return }
+        let voiceChunk = packet.kind == .voice
+        if let peer = peerIDsByName[to], MeshLink.mc(peer) != excluding {
+            guard let data = MeshCrypto.seal(packet, with: groupKeys.key) else { return }
+            try? session.send(data, toPeers: [peer], with: voiceChunk ? .unreliable : .reliable)
+            return
+        }
+        if let id = bleNameByLink.first(where: { $0.value == to })?.key, MeshLink.ble(id) != excluding {
+            guard let data = MeshCrypto.seal(packet, with: groupKeys.key) else { return }
+            ble.send(data, to: id, droppable: voiceChunk)
+            return
+        }
+        broadcast(packet, excluding: excluding)
     }
 
     /// Sent straight to a new neighbour. Only a phone holding the group key can
@@ -767,8 +800,8 @@ final class MeshConnectivityManager: NSObject {
             return
         case .call, .voice:
             guard packet.to == myName else {
-                // Not for us: pass it on over fast links only.
-                if let forward { broadcast(forward, excluding: link, fastOnly: true) }
+                // Not for us: pass it on toward the addressee.
+                if let forward { sendAddressed(forward, excluding: link) }
                 return
             }
             handleCallPacket(packet)
@@ -810,24 +843,45 @@ final class MeshConnectivityManager: NSObject {
     private func handleCallPacket(_ packet: MeshRelayPacket) {
         let from = packet.senderName
         switch packet.kind {
-        case .call where packet.text == "invite":
-            if voice.isInCall {
-                if voice.activePeer != from { sendCallSignal("end", to: from) } // busy
-                return
-            }
-            guard AVAudioApplication.shared.recordPermission == .granted else {
-                flashToast("\(from) is calling. Allow Microphone to answer.")
-                sendCallSignal("end", to: from)
-                return
-            }
-            note("Relay call from \(from)")
-            flashToast("\(from) is calling (via mesh)")
-            voice.startRelayCall(with: from)
-            notifyIfBackground(title: "\(from) is calling", body: "Open NoBars to talk.")
-        case .call where packet.text == "end":
-            if voice.isRelayCall && voice.activePeer == from {
-                voice.endCall(notifyRemote: false)
-                flashToast("\(from) ended the call")
+        case .call:
+            switch packet.text ?? "" {
+            case "invite", "invite-video":
+                let video = packet.text == "invite-video"
+                if voice.isInCall {
+                    if voice.activePeer == from && voice.phase == .outgoing {
+                        // We called each other at the same moment: pick up theirs.
+                        voice.adoptIncoming(video: video)
+                        acceptCall()
+                    } else if voice.activePeer != from {
+                        sendCallSignal("busy", to: from)
+                    }
+                    return
+                }
+                note("\(video ? "Video call" : "Call") from \(from)")
+                voice.receiveInvite(from: from, video: video)
+                notifyIfBackground(title: "\(from) is calling",
+                                   body: video ? "Video call. Open NoBars to answer." : "Open NoBars to answer.")
+            case "accept", "accept-direct":
+                guard voice.phase == .outgoing, voice.activePeer == from else { return }
+                if packet.text == "accept-direct", let peerID = peerIDsByName[from] {
+                    voice.connectDirect(peerID: peerID, session: session)
+                } else {
+                    voice.connectRelay()
+                    // They expected Wi-Fi streams we can't open: move them to mesh audio too.
+                    if packet.text == "accept-direct" { sendCallSignal("relay", to: from) }
+                }
+            case "relay":
+                if voice.activePeer == from { voice.switchToRelay() }
+            case "busy":
+                if voice.activePeer == from, voice.phase == .outgoing {
+                    voice.endCall(notifyRemote: false, notice: "\(from) is on another call")
+                }
+            case "end":
+                guard voice.activePeer == from else { return }
+                let missed = voice.phase == .incoming
+                voice.endCall(notifyRemote: false, notice: missed ? "Missed call from \(from)" : "\(from) ended the call")
+            default:
+                break
             }
         case .voice:
             if voice.isRelayCall, voice.activePeer == from, let audio = packet.audio, let seq = packet.seq {
@@ -942,6 +996,7 @@ extension MeshConnectivityManager {
         }
         #endif
     }
+
 }
 
 // MARK: - MCSessionDelegate
@@ -970,7 +1025,11 @@ extension MeshConnectivityManager: MCSessionDelegate {
                 guard self.peerIDsByName[name] == peerID else { self.scheduleRediscovery(); return }
                 self.peerIDsByName.removeValue(forKey: name)
                 self.mcTokenByName.removeValue(forKey: name)
-                if !self.voice.isRelayCall && self.voice.activePeer == name { self.voice.endCall() }
+                // A direct call keeps going over the mesh if the Wi-Fi link drops.
+                if self.voice.activePeer == name, self.voice.mode == .direct {
+                    self.voice.switchToRelay()
+                    self.sendCallSignal("relay", to: name)
+                }
                 self.refreshConnected()
                 self.scheduleRediscovery()
             case .connecting:

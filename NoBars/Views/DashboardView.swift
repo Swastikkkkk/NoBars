@@ -65,7 +65,7 @@ struct DashboardView: View {
         }
         .animation(.spring(duration: 0.3), value: mesh.toast)
         .sheet(isPresented: Binding(get: { mesh.voice.isInCall }, set: { if !$0 { mesh.endCall() } })) {
-            CallView(voice: mesh.voice)
+            CallView(voice: mesh.voice, onAccept: { mesh.acceptCall() })
         }
         .sheet(isPresented: $showSettings) { SettingsView(mesh: mesh) }
     }
@@ -593,7 +593,7 @@ private struct PeerChip: View {
             HStack(spacing: 6) {
                 chipButton("message.fill") { onMessage() }
                 chipButton("phone.fill") { mesh.startCall(with: name) }
-                if !viaMesh {
+                if !viaMesh && mesh.canVideoCall(name) {
                     chipButton("video.fill") { mesh.startCall(with: name, video: true) }
                 }
             }

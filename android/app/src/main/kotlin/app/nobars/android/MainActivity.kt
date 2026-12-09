@@ -28,6 +28,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -81,6 +86,8 @@ private fun meshPermissions(): Array<String> = buildList {
         add(Manifest.permission.BLUETOOTH_ADVERTISE)
     }
     if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+    // Asked up front so an incoming call can be answered in one tap.
+    add(Manifest.permission.RECORD_AUDIO)
 }.toTypedArray()
 
 @Composable
@@ -105,13 +112,29 @@ private fun App(engine: MeshEngine) {
         }
     }
 
+    var pendingCall by remember { mutableStateOf<String?>(null) }
+    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val target = pendingCall
+        pendingCall = null
+        when {
+            !granted -> engine.flashMessage("Allow the microphone to make calls")
+            target == "" -> engine.acceptCall()
+            target != null -> engine.startCall(target)
+        }
+    }
+    fun withMic(target: String) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            if (target.isEmpty()) engine.acceptCall() else engine.startCall(target)
+        } else { pendingCall = target; micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+    }
+
     if (!onboarded) {
         Onboarding(state.name, state.group) { name, group ->
             engine.join(name, group)
             onboarded = true
         }
     } else {
-        Home(engine, state, permissionError,
+        Home(engine, state, permissionError, onCall = { withMic(it) },
             onRetryPermissions = { launcher.launch(meshPermissions()) },
             onLeave = { MeshService.stop(context); engine.leave(); onboarded = false })
     }
@@ -122,6 +145,73 @@ private fun App(engine: MeshEngine) {
                 modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.85f)).padding(horizontal = 18.dp, vertical = 12.dp))
         }
     }
+
+    AnimatedVisibility(state.call.phase != CallPhase.IDLE, enter = fadeIn(), exit = fadeOut()) {
+        CallScreen(state.call, engine, onAccept = { withMic("") })
+    }
+}
+
+@Composable
+private fun CallScreen(c: CallState, engine: MeshEngine, onAccept: () -> Unit) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(c.phase) { while (c.phase == CallPhase.ACTIVE) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1_000) } }
+    Column(
+        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Bg1, Color.Black)))
+            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
+            .systemBarsPadding().padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(Modifier.height(64.dp))
+        Box(Modifier.size(112.dp).clip(CircleShape).background(Accent.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
+            Text(initials(c.peer ?: "?"), color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(c.peer ?: "", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        val status = when (c.phase) {
+            CallPhase.INCOMING -> if (c.video) "Incoming call (audio on Android)" else "Incoming call"
+            CallPhase.OUTGOING -> "Ringing…"
+            CallPhase.ACTIVE -> c.connectedAt?.let { duration(now - it) } ?: "Connected"
+            CallPhase.IDLE -> ""
+        }
+        Text(status, color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp)
+        Spacer(Modifier.height(8.dp))
+        Text("Encrypted · via mesh · no internet", color = Color.White.copy(alpha = 0.45f), fontSize = 12.sp)
+        Spacer(Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
+            when (c.phase) {
+                CallPhase.INCOMING -> {
+                    RoundAction("Decline", Icons.Filled.CallEnd, Alert, onClick = engine::declineCall)
+                    RoundAction("Accept", Icons.Filled.Call, Color(0xFF34C759), onClick = onAccept)
+                }
+                else -> {
+                    RoundAction(if (c.muted) "Unmute" else "Mute", if (c.muted) Icons.Filled.MicOff else Icons.Filled.Mic,
+                        if (c.muted) Color.White else Card, tint = if (c.muted) Color.Black else Color.White) { engine.setMuted(!c.muted) }
+                    RoundAction("Speaker", Icons.Filled.VolumeUp, if (c.speaker) Color.White else Card,
+                        tint = if (c.speaker) Color.Black else Color.White) { engine.setSpeaker(!c.speaker) }
+                    RoundAction(if (c.phase == CallPhase.OUTGOING) "Cancel" else "End", Icons.Filled.CallEnd, Alert) { engine.endCall() }
+                }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun RoundAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, bg: Color,
+                        tint: Color = Color.White, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(68.dp).clip(CircleShape).background(bg).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+            Icon(icon, label, tint = tint, modifier = Modifier.size(30.dp))
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(label, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+    }
+}
+
+private fun duration(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }
 
 @Composable
@@ -168,7 +258,8 @@ private fun Field(label: String, value: String, onChange: (String) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Home(engine: MeshEngine, s: MeshState, permissionError: String?, onRetryPermissions: () -> Unit, onLeave: () -> Unit) {
+private fun Home(engine: MeshEngine, s: MeshState, permissionError: String?, onCall: (String) -> Unit,
+                 onRetryPermissions: () -> Unit, onLeave: () -> Unit) {
     var draft by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -205,7 +296,7 @@ private fun Home(engine: MeshEngine, s: MeshState, permissionError: String?, onR
         val crew = s.connected.map { it to false } + s.viaMesh.map { it to true }
         if (crew.isNotEmpty()) {
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(crew, key = { it.first }) { (name, via) -> BuddyChip(name, via, s) }
+                items(crew, key = { it.first }) { (name, via) -> BuddyChip(name, via, s, onCall = { onCall(name) }) }
             }
             Spacer(Modifier.height(10.dp))
         }
@@ -268,7 +359,7 @@ private fun StatusPill(s: MeshState) {
 }
 
 @Composable
-private fun BuddyChip(name: String, viaMesh: Boolean, s: MeshState) {
+private fun BuddyChip(name: String, viaMesh: Boolean, s: MeshState, onCall: () -> Unit) {
     val sos = name in s.emergencies
     val buddy = s.buddies[name]
     Column(
@@ -289,6 +380,12 @@ private fun BuddyChip(name: String, viaMesh: Boolean, s: MeshState) {
             buddy != null && s.me != null -> Text(distanceAndBearing(s.me, buddy), color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
             viaMesh -> Text("via mesh", color = Color.White.copy(alpha = 0.35f), fontSize = 10.sp)
         }
+        Spacer(Modifier.height(8.dp))
+        Box(
+            Modifier.size(30.dp).clip(CircleShape).background(Accent.copy(alpha = 0.18f))
+                .clickable(enabled = s.call.phase == CallPhase.IDLE, onClick = onCall),
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Filled.Call, "Call $name", tint = Accent, modifier = Modifier.size(16.dp)) }
     }
 }
 

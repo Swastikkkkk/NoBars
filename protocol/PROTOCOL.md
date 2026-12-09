@@ -63,7 +63,26 @@ That's CryptoKit's `ChaChaPoly.SealedBox.combined` with a 3-byte prefix. No asso
 3. The first key seen for a name is pinned. A later packet with that name and another key is dropped (and its link, if it's a hello).
 4. Packets that aren't `message` and are more than 10 minutes old are dropped.
 5. Routing: drop if `id` was seen before; otherwise deliver, decrement `ttl`, and forward to every verified link except the one it came from while `ttl` > 0.
-6. `call` and `voice` are only delivered to `to`, and only forwarded over Wi-Fi (MultipeerConnectivity) links. Bluetooth LE is too slow for audio.
+6. `call` and `voice` are only delivered to `to`. A phone with a direct link to `to` sends them only over that link; otherwise they flood like everything else, over Wi-Fi and Bluetooth LE alike. When a Bluetooth link is backed up, `voice` chunks are skipped instead of queued, so a call never falls behind.
+
+## Calls
+
+A call is a ring followed by audio. All signals are `call` packets with `to` set and the action in `text`:
+
+| `text` | Sent by | Meaning |
+|---|---|---|
+| `invite` / `invite-video` | caller | Ring the callee. |
+| `accept` | callee | Answer with mesh audio (`voice` packets). |
+| `accept-direct` | callee (iPhone) | Answer with direct Wi-Fi streams: both are iPhones with a MultipeerConnectivity link. |
+| `relay` | either | Switch to mesh audio (the direct link is gone, or the caller can't open it). |
+| `busy` | callee | Already on another call. |
+| `end` | either | Hang up, decline or cancel. |
+
+Rings time out after 45 s. A mesh call ends when no `voice` arrives for 15 s; the sender keeps sending silence while muted, so a quiet line still counts as alive.
+
+`voice` audio is 8 kHz G.711 mu-law, 1280 samples (160 ms) per packet, `seq` counting up from 1. Receivers play in `seq` order, drop chunks older than the last one played, and start playback once two chunks are buffered.
+
+Direct calls (iPhone to iPhone) open one `MCSession` byte stream per direction: `nobars-voice` carries length-prefixed 48 kHz Float32 PCM frames, `nobars-video` carries length-prefixed JPEG frames. Streams are only accepted from the buddy on the call.
 
 ## Bluetooth LE
 

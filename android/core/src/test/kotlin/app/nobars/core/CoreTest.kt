@@ -135,3 +135,33 @@ class FramingLayoutTest {
         assertContentEquals(byteArrayOf(1, 1, 2, 3, 4, 0, 1, 0xAB.toByte()), f)
     }
 }
+
+class MuLawTest {
+    // Same values the iOS encoder produces, so voice crosses platforms intact.
+    @Test fun matchesIosEncoder() {
+        val cases = mapOf(0f to 0xFF, 0.5f to 0x8F, -0.5f to 0x0F, 1f to 0x80, -1f to 0x00, 0.01f to 0xE3, -0.25f to 0x1F)
+        for ((x, b) in cases) assertEquals(b, MuLaw.encode(x).toInt() and 0xFF, "encode($x)")
+        assertEquals(0f, MuLaw.decode(0xFF.toByte()))
+        assertEquals(0.5115966796875f, MuLaw.decode(0x8F.toByte()))
+    }
+
+    @Test fun voicePacketFitsBluetoothFraming() {
+        val p = MeshPacket(kind = MeshPacket.Kind.VOICE, senderName = "Swastik's iPhone", to = "Pixel 8",
+            seq = 123_456, audio = ByteArray(MuLaw.CHUNK_SAMPLES) { MuLaw.encode(0.2f) })
+        MeshCrypto.sign(p, SigningKey())
+        val sealed = MeshCrypto.seal(p, GroupKeys("calls").key)
+        assertTrue(sealed.size < 2_400, "sealed voice packet is ${sealed.size} bytes")
+        // Even at the minimum Bluetooth MTU it must split into <= 255 frames.
+        assertTrue(BleFraming.split(sealed, 1, 20).size <= 255)
+        assertEquals(p.audio!!.toList(), MeshCrypto.open(sealed, GroupKeys("calls").key)!!.audio!!.toList())
+    }
+
+    @Test fun roundTripIsClose() {
+        var x = -1f
+        while (x <= 1f) {
+            val y = MuLaw.decode(MuLaw.encode(x))
+            assertTrue(kotlin.math.abs(x - y) <= 0.03f, "x=$x y=$y")
+            x += 0.01f
+        }
+    }
+}

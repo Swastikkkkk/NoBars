@@ -39,6 +39,7 @@ class BleTransport(private val context: Context, private val listener: Listener)
         val TX: UUID = UUID.fromString("6E6F6261-7273-4D65-7368-000000000004")
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         private const val MAX_QUEUE = 400
+        private const val DROP_AUDIO_ABOVE = 24
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -109,8 +110,13 @@ class BleTransport(private val context: Context, private val listener: Listener)
 
     // MARK: Sending
 
-    fun send(data: ByteArray, link: String) {
+    /**
+     * [droppable] marks live call audio: when the link is already backed up the
+     * chunk is skipped rather than queued, so a call never falls behind.
+     */
+    fun send(data: ByteArray, link: String, droppable: Boolean = false) {
         if (link !in up) return
+        if (droppable && (queues[link]?.size ?: 0) > DROP_AUDIO_ABOVE) return
         val addr = link.substring(2)
         val mtu = if (link.startsWith("c:")) clientMtu[addr] ?: 23 else serverMtu[addr] ?: 23
         val frames = runCatching { BleFraming.split(data, seq++, maxOf(20, mtu - 3)) }.getOrNull() ?: return
@@ -156,6 +162,17 @@ class BleTransport(private val context: Context, private val listener: Listener)
                 server?.notifyCharacteristicChanged(device, tx, false) == true
             }
             if (!ok) { notifying = null; q.addFirst(frame); main.postDelayed({ pumpAllServer() }, 30) }
+        }
+    }
+
+    /** During calls: shortest connection interval and 2M PHY for more throughput. */
+    @SuppressLint("MissingPermission")
+    fun setFastMode(on: Boolean) {
+        clients.values.forEach { gatt ->
+            runCatching {
+                gatt.requestConnectionPriority(if (on) BluetoothGatt.CONNECTION_PRIORITY_HIGH else BluetoothGatt.CONNECTION_PRIORITY_BALANCED)
+                if (on) gatt.setPreferredPhy(BluetoothDevice.PHY_LE_2M_MASK, BluetoothDevice.PHY_LE_2M_MASK, BluetoothDevice.PHY_OPTION_NO_PREFERRED)
+            }
         }
     }
 

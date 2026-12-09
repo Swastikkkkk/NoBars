@@ -111,7 +111,9 @@ final class MeshBLETransport: NSObject {
 
     // MARK: Sending
 
-    func send(_ data: Data, to link: UUID) {
+    /// `droppable` marks live audio: when the link is already backed up the
+    /// chunk is skipped instead of queued, so a call never falls behind.
+    func send(_ data: Data, to link: UUID, droppable: Bool = false) {
         guard up.contains(link) else { return }
         let maxFrame: Int
         if let p = peripherals[link] {
@@ -124,6 +126,7 @@ final class MeshBLETransport: NSObject {
         guard !frames.isEmpty else { return }
         // Bluetooth is slow: cap the backlog so a busy link doesn't fall minutes behind.
         var q = outQueues[link, default: []]
+        if droppable && q.count > 48 { return }
         if q.count > 400 { q.removeFirst(q.count - 400) }
         outQueues[link] = q + frames
         pump(link)

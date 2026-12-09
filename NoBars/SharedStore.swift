@@ -1,7 +1,8 @@
 import Foundation
 
 enum SharedStore {
-    static let suiteName = "group.com.swastik.nobars"
+    /// From Info.plist, so builds under another Apple ID use their own group.
+    static let suiteName = Bundle.main.object(forInfoDictionaryKey: "NoBarsAppGroup") as? String ?? "group.com.swastik.nobars"
     private static let buddiesKey = "buddyLocations"
     private static let peersKey = "connectedPeers"
     private static let emergencyKey = "emergencyBuddies"

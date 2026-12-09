@@ -53,11 +53,13 @@ nonisolated final class RelayCallAudio: @unchecked Sendable {
         }
         engine.prepare()
         do { try engine.start() } catch { callLog.error("relay audio engine failed: \(error.localizedDescription, privacy: .public)") }
-        player.play()
+        // Playback starts once two chunks are queued (see `play`), which
+        // absorbs the jitter of packets hopping through the mesh.
         callLog.info("relay call audio started")
     }
 
     func stop() {
+        player.stop()
         engine.inputNode.removeTap(onBus: 0)
         if engine.isRunning { engine.stop() }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -102,11 +104,12 @@ nonisolated final class RelayCallAudio: @unchecked Sendable {
         buffer.frameLength = AVAudioFrameCount(data.count)
         for (i, b) in data.enumerated() { ch[0][i] = max(-1, min(1, MuLaw.decode(b) * playbackGain)) }
         if !engine.isRunning { try? engine.start() }
-        if !player.isPlaying { player.play() }
         player.scheduleBuffer(buffer) { [weak self] in
             guard let self else { return }
             self.lock.lock(); self.queued -= 1; self.lock.unlock()
         }
+        lock.lock(); let depth = queued; lock.unlock()
+        if !player.isPlaying && depth >= 2 { player.play() }
     }
 }
 

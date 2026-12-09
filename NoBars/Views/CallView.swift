@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// Full-screen call UI for an active mesh call. Shows the remote video (or an
-/// avatar for audio-only / while connecting), a local camera preview, and
-/// high-contrast controls that stay readable over any video background.
+/// Full-screen call UI: ringing (incoming or outgoing) and the live call.
+/// Shows the remote video (or an avatar for audio), a local camera preview,
+/// and high-contrast controls that stay readable over any video background.
 struct CallView: View {
 
     let voice: MeshVoiceCallManager
+    let onAccept: () -> Void
 
     var body: some View {
         ZStack {
@@ -15,7 +16,11 @@ struct CallView: View {
             VStack {
                 header
                 Spacer()
-                controls
+                switch voice.phase {
+                case .incoming: incomingControls
+                case .outgoing: outgoingControls
+                default: controls
+                }
             }
             .padding(.horizontal, 20)
             .padding(.top, 24)
@@ -23,6 +28,7 @@ struct CallView: View {
             .overlay(alignment: .topTrailing) { localPreview }
         }
         .preferredColorScheme(.dark)
+        .interactiveDismissDisabled()
     }
 
     // MARK: Background
@@ -53,7 +59,11 @@ struct CallView: View {
     }
 
     private var connectingText: String {
-        voice.isVideoOn ? "Waiting for their camera\u{2026}" : "On call \u{00B7} audio"
+        switch voice.phase {
+        case .incoming: return voice.wantsVideo ? "Incoming video call" : "Incoming call"
+        case .outgoing: return "Ringing\u{2026}"
+        default: return voice.isVideoOn ? "Waiting for their camera\u{2026}" : "On call \u{00B7} audio"
+        }
     }
 
     private var topScrim: some View {
@@ -81,12 +91,68 @@ struct CallView: View {
             Text(voice.activePeer ?? "")
                 .font(.title2.bold())
                 .foregroundStyle(.white)
-            Label("End-to-end encrypted \u{00B7} on mesh", systemImage: "lock.fill")
+            if voice.phase == .active, let start = voice.connectedAt {
+                TimelineView(.periodic(from: start, by: 1)) { context in
+                    Text(Self.duration(context.date.timeIntervalSince(start)))
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.85))
+                }
+            }
+            Label(linkText, systemImage: "lock.fill")
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.85))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
                 .background(.black.opacity(0.3), in: Capsule())
+        }
+    }
+
+    private var linkText: String {
+        switch voice.mode {
+        case .direct: return "Encrypted \u{00B7} direct Wi-Fi"
+        case .relay: return "Encrypted \u{00B7} via mesh"
+        case nil: return "Encrypted \u{00B7} no internet"
+        }
+    }
+
+    private static func duration(_ seconds: TimeInterval) -> String {
+        let s = max(0, Int(seconds))
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+                         : String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    // MARK: Ringing controls
+
+    private var incomingControls: some View {
+        HStack(spacing: 60) {
+            controlButton("Decline", "phone.down.fill", engaged: false, destructive: true) {
+                voice.endCall()
+            }
+            VStack(spacing: 6) {
+                Button(action: onAccept) {
+                    Image(systemName: voice.wantsVideo ? "video.fill" : "phone.fill")
+                        .font(.title2)
+                        .foregroundStyle(.white)
+                        .frame(width: 60, height: 60)
+                        .background(Color.green, in: Circle())
+                }
+                .buttonStyle(.plain)
+                Text("Accept").font(.caption2).foregroundStyle(.white.opacity(0.85))
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, 30)
+    }
+
+    private var outgoingControls: some View {
+        HStack(spacing: 14) {
+            controlButton("Mute", voice.isMuted ? "mic.slash.fill" : "mic.fill",
+                          engaged: voice.isMuted) { voice.isMuted.toggle() }
+            controlButton("Speaker", voice.isSpeakerOn ? "speaker.wave.3.fill" : "speaker.fill",
+                          engaged: voice.isSpeakerOn) { voice.isSpeakerOn.toggle() }
+            controlButton("Cancel", "phone.down.fill", engaged: false, destructive: true) {
+                voice.endCall()
+            }
         }
     }
 
@@ -125,8 +191,10 @@ struct CallView: View {
             controlButton("Speaker", voice.isSpeakerOn ? "speaker.wave.3.fill" : "speaker.fill",
                           engaged: voice.isSpeakerOn) { voice.isSpeakerOn.toggle() }
 
-            controlButton("Video", voice.isVideoOn ? "video.fill" : "video.slash.fill",
-                          engaged: voice.isVideoOn) { voice.toggleVideo() }
+            if voice.canVideo {
+                controlButton("Video", voice.isVideoOn ? "video.fill" : "video.slash.fill",
+                              engaged: voice.isVideoOn) { voice.toggleVideo() }
+            }
 
             if voice.isVideoOn {
                 controlButton("Flip", "arrow.triangle.2.circlepath.camera.fill",

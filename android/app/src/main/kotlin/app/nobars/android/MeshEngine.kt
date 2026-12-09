@@ -28,6 +28,17 @@ data class ChatMessage(
 
 data class Buddy(val name: String, val lat: Double, val lon: Double, val time: Long)
 
+enum class CallPhase { IDLE, OUTGOING, INCOMING, ACTIVE }
+
+data class CallState(
+    val phase: CallPhase = CallPhase.IDLE,
+    val peer: String? = null,
+    val video: Boolean = false,
+    val connectedAt: Long? = null,
+    val muted: Boolean = false,
+    val speaker: Boolean = true,
+)
+
 data class MeshState(
     val name: String = "",
     val group: String = "",
@@ -42,6 +53,7 @@ data class MeshState(
     val toast: String? = null,
     val log: List<String> = emptyList(),
     val fingerprint: String = "",
+    val call: CallState = CallState(),
 )
 
 /**
@@ -50,8 +62,9 @@ data class MeshState(
  * pass an encrypted hello, keys are pinned on first use, and everything floods
  * with a TTL through `MeshRouter`. Runs on the main thread inside MeshService.
  *
- * Android talks Bluetooth LE only, so it does chat, live location and SOS.
- * Calls stay on iPhones, which have the faster Wi-Fi links they need.
+ * Android talks Bluetooth LE. Calls ring with `invite` / `accept` / `end`
+ * signals and carry 8 kHz mu-law audio as sealed `voice` packets, the same
+ * format iPhones use for mesh calls, so Android and iPhone can call each other.
  */
 class MeshEngine(private val context: Context) : BleTransport.Listener {
 
@@ -59,6 +72,8 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
         private const val HELLO_TIMEOUT_MS = 10_000L
         private const val MESH_BUDDY_WINDOW_MS = 120_000L
         private const val SOS_INTERVAL_MS = 5_000L
+        private const val RING_TIMEOUT_MS = 45_000L
+        private const val CALL_SILENCE_LIMIT_MS = 15_000L
 
         @Volatile var instance: MeshEngine? = null
         fun get(context: Context) = instance ?: synchronized(this) {
@@ -79,6 +94,11 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
     private val unverified = HashSet<String>()
     private val lastHeard = HashMap<String, Long>()
     private val notifier = Notifier(context)
+    private val ringer = Ringer(context)
+    private var callAudio: CallAudio? = null
+    private var callSeq = 0
+    private var lastVoiceHeard = 0L
+    private var callToken = 0
 
     private val _state = MutableStateFlow(
         MeshState(
@@ -129,6 +149,7 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
     }
 
     fun stop() {
+        endCall(notice = null)
         stopSos()
         ble.stop()
         nameByLink.clear(); unverified.clear()
@@ -188,10 +209,17 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
     }
 
     private fun broadcast(p: MeshPacket, excluding: String?) {
-        // Call traffic needs Wi-Fi speed; Android only has Bluetooth LE links.
-        if (p.kind == MeshPacket.Kind.CALL || p.kind == MeshPacket.Kind.VOICE) return
         val sealed = MeshCrypto.seal(p, keys.key)
-        nameByLink.keys.filter { it != excluding }.forEach { ble.send(sealed, it) }
+        val droppable = p.kind == MeshPacket.Kind.VOICE
+        nameByLink.keys.filter { it != excluding }.forEach { ble.send(sealed, it, droppable) }
+    }
+
+    /** Call traffic goes straight to the addressee when they're a neighbour, otherwise it floods. */
+    private fun sendAddressed(p: MeshPacket, excluding: String?) {
+        val to = p.to ?: return broadcast(p, excluding)
+        val link = nameByLink.entries.firstOrNull { it.value == to && it.key != excluding }?.key
+            ?: return broadcast(p, excluding)
+        ble.send(MeshCrypto.seal(p, keys.key), link, p.kind == MeshPacket.Kind.VOICE)
     }
 
     private fun sendHello(link: String) {
@@ -250,6 +278,11 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
     private fun deliver(p: MeshPacket, link: String) {
         val decision = router.receive(p) as? MeshRouter.Decision.Deliver ?: return
         heard(p.senderName)
+        if (p.kind == MeshPacket.Kind.CALL || p.kind == MeshPacket.Kind.VOICE) {
+            if (p.to == _state.value.name) handleCallPacket(p)
+            else decision.forward?.let { sendAddressed(it, link) }
+            return
+        }
         when (p.kind) {
             MeshPacket.Kind.MESSAGE -> p.text?.let { text ->
                 note("Message from ${p.senderName}")
@@ -274,7 +307,7 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
                     }
                 }
             }
-            else -> Unit // hello handled earlier; calls are iPhone to iPhone over Wi-Fi.
+            else -> Unit // hello handled earlier, calls above.
         }
         decision.forward?.let { broadcast(it, link) }
     }
@@ -309,6 +342,150 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
         val direct = _state.value.connected.toSet()
         val list = lastHeard.keys.filter { it !in direct }.sorted()
         if (list != _state.value.viaMesh) update { it.copy(viaMesh = list) }
+    }
+
+    // MARK: Calls
+
+    /** Rings [name] through the mesh. The UI asks for the microphone first. */
+    fun startCall(name: String) {
+        if (_state.value.call.phase != CallPhase.IDLE) return
+        if (name !in _state.value.connected && name !in _state.value.viaMesh) return flash("$name isn't reachable right now")
+        callToken++
+        update { it.copy(call = CallState(phase = CallPhase.OUTGOING, peer = name)) }
+        sendCallSignal("invite", name)
+        note("Calling $name")
+        startRingTimeout("$name didn't answer")
+    }
+
+    fun acceptCall() {
+        val c = _state.value.call
+        if (c.phase != CallPhase.INCOMING || c.peer == null) return
+        if (!micGranted()) { flash("Allow the microphone to answer"); return endCall() }
+        sendCallSignal("accept", c.peer)
+        connectCall()
+    }
+
+    fun declineCall() = endCall()
+
+    fun setMuted(on: Boolean) {
+        callAudio?.muted = on
+        update { it.copy(call = it.call.copy(muted = on)) }
+    }
+
+    fun setSpeaker(on: Boolean) {
+        callAudio?.setSpeaker(on)
+        update { it.copy(call = it.call.copy(speaker = on)) }
+    }
+
+    /** Hangs up, declines or cancels. [notice] is shown when the call ended on its own. */
+    fun endCall(notifyRemote: Boolean = true, notice: String? = null) {
+        val c = _state.value.call
+        if (c.phase == CallPhase.IDLE) return
+        callToken++
+        ringer.stop()
+        notifier.cancelCall()
+        callAudio?.stop(); callAudio = null
+        ble.setFastMode(false)
+        update { it.copy(call = CallState()) }
+        MeshService.setCallActive(context, false)
+        if (notifyRemote && c.peer != null) sendCallSignal("end", c.peer)
+        notice?.let { flash(it) }
+        note("Call ended")
+    }
+
+    private fun micGranted() = androidx.core.content.ContextCompat.checkSelfPermission(
+        context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    private fun connectCall() {
+        val c = _state.value.call
+        val peer = c.peer ?: return
+        ringer.stop()
+        notifier.cancelCall()
+        // Foreground service gets the microphone type first, so audio keeps running with the screen off.
+        MeshService.setCallActive(context, true)
+        val token = callToken
+        val audio = CallAudio(context) { chunk -> main.post { if (token == callToken) sendVoice(chunk) } }
+        if (!audio.start(c.speaker)) {
+            MeshService.setCallActive(context, false)
+            return endCall(notice = "Couldn't open the microphone")
+        }
+        audio.muted = c.muted
+        callAudio = audio
+        callSeq = 0
+        lastVoiceHeard = System.currentTimeMillis()
+        ble.setFastMode(true)
+        update { it.copy(call = it.call.copy(phase = CallPhase.ACTIVE, connectedAt = System.currentTimeMillis())) }
+        note("On a call with $peer")
+        main.postDelayed(object : Runnable {
+            override fun run() {
+                if (token != callToken || _state.value.call.phase != CallPhase.ACTIVE) return
+                if (System.currentTimeMillis() - lastVoiceHeard > CALL_SILENCE_LIMIT_MS) return endCall(notice = "Lost $peer. Call ended.")
+                main.postDelayed(this, 3_000)
+            }
+        }, 3_000)
+    }
+
+    private fun startRingTimeout(notice: String) {
+        val token = callToken
+        main.postDelayed({
+            val phase = _state.value.call.phase
+            if (token == callToken && (phase == CallPhase.OUTGOING || phase == CallPhase.INCOMING)) endCall(notice = notice)
+        }, RING_TIMEOUT_MS)
+    }
+
+    private fun sendCallSignal(action: String, to: String) {
+        val p = MeshPacket(kind = MeshPacket.Kind.CALL, senderName = _state.value.name, text = action, to = to)
+        MeshCrypto.sign(p, signer)
+        router.markOwn(p)
+        sendAddressed(p, null)
+    }
+
+    private fun sendVoice(chunk: ByteArray) {
+        val peer = _state.value.call.peer ?: return
+        if (_state.value.call.phase != CallPhase.ACTIVE) return
+        callSeq++
+        val p = MeshPacket(kind = MeshPacket.Kind.VOICE, senderName = _state.value.name, to = peer, seq = callSeq, audio = chunk)
+        MeshCrypto.sign(p, signer)
+        router.markOwn(p)
+        sendAddressed(p, null)
+    }
+
+    private fun handleCallPacket(p: MeshPacket) {
+        val from = p.senderName
+        val c = _state.value.call
+        if (p.kind == MeshPacket.Kind.VOICE) {
+            if (c.phase == CallPhase.ACTIVE && c.peer == from) {
+                val audio = p.audio ?: return
+                lastVoiceHeard = System.currentTimeMillis()
+                callAudio?.play(audio, p.seq ?: return)
+            }
+            return
+        }
+        when (p.text) {
+            "invite", "invite-video" -> {
+                if (c.phase != CallPhase.IDLE) {
+                    if (c.peer == from && c.phase == CallPhase.OUTGOING) {
+                        // We called each other at the same moment: pick up theirs.
+                        update { it.copy(call = it.call.copy(phase = CallPhase.INCOMING)) }
+                        acceptCall()
+                    } else if (c.peer != from) sendCallSignal("busy", from)
+                    return
+                }
+                callToken++
+                update { it.copy(call = CallState(phase = CallPhase.INCOMING, peer = from, video = p.text == "invite-video")) }
+                note("Call from $from")
+                ringer.start()
+                notifier.incomingCall(from)
+                startRingTimeout("Missed call from $from")
+            }
+            "accept", "accept-direct" -> if (c.phase == CallPhase.OUTGOING && c.peer == from) {
+                // Android has no direct Wi-Fi streams: always mesh audio.
+                if (p.text == "accept-direct") sendCallSignal("relay", from)
+                connectCall()
+            }
+            "busy" -> if (c.peer == from && c.phase == CallPhase.OUTGOING) endCall(false, "$from is on another call")
+            "end" -> if (c.peer == from) endCall(false, if (c.phase == CallPhase.INCOMING) "Missed call from $from" else "$from ended the call")
+        }
     }
 
     // MARK: SOS and location
@@ -426,6 +603,8 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
     // MARK: UI feedback
 
     private var toastClear: Runnable? = null
+
+    fun flashMessage(text: String) = flash(text)
 
     private fun flash(text: String) {
         update { it.copy(toast = text) }

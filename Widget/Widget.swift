@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Reads what the app writes to the shared App Group.
 private enum MeshSnapshot {
-    static let suite = UserDefaults(suiteName: "group.com.swastik.nobars")
+    static let suite = UserDefaults(suiteName: Bundle.main.object(forInfoDictionaryKey: "NoBarsAppGroup") as? String ?? "group.com.swastik.nobars")
 
     static var peers: [String] {
         guard let data = suite?.data(forKey: "connectedPeers"),

@@ -4,6 +4,7 @@ import Observation
 import CoreImage
 import CoreGraphics
 import ImageIO
+import AudioToolbox
 import MultipeerConnectivity
 import os
 
@@ -11,24 +12,38 @@ import os
 /// `log stream --predicate 'subsystem == "com.swastik.nobars"'`
 nonisolated let callLog = Logger(subsystem: "com.swastik.nobars", category: "call")
 
-/// Offline voice calls that ride over the same `MCSession` as the mesh.
+/// Offline voice and video calls.
 ///
-/// There is no signalling server and no WebRTC: on a local mesh you already
-/// hold a direct, encrypted peer connection, so audio is streamed as raw PCM
-/// over an `MCSession` byte stream. Each direction is its own one-way stream —
-/// the caller opens one to the callee, and the callee answers by opening one
-/// back — giving full-duplex audio.
+/// Every call starts with a ring: the caller sends a signed `call` packet
+/// (`invite` / `invite-video`) through the mesh, the callee's phone rings, and
+/// the callee answers with `accept-direct` or `accept`, or hangs up with `end`.
 ///
-/// This class is the main-actor, observable UI facade. The realtime audio +
-/// stream I/O lives in `AudioBridge`, which runs off the main actor.
+/// * `accept-direct`: both phones are iPhones with a direct Wi-Fi link, so the
+///   call streams raw PCM audio (and JPEG video) over `MCSession` byte streams.
+/// * `accept`: anything else (Android, Bluetooth only, or out of direct range).
+///   Audio is cut to 8 kHz mu-law and travels the mesh as sealed `voice`
+///   packets, over Wi-Fi and Bluetooth links alike.
+///
+/// If a direct call loses its Wi-Fi link it drops to mesh audio instead of
+/// hanging up, and a mesh call that hears nothing for 15 seconds ends itself.
 @MainActor
 @Observable
 final class MeshVoiceCallManager {
 
-    /// Display name of the buddy we're on a call with, or `nil` if idle.
-    private(set) var activePeer: String?
+    enum Phase: Equatable { case idle, outgoing, incoming, active }
+    enum Mode: Equatable { case direct, relay }
 
-    var isInCall: Bool { activePeer != nil }
+    private(set) var phase: Phase = .idle
+    private(set) var mode: Mode?
+    /// Display name of the buddy we're calling or talking to, or `nil` if idle.
+    private(set) var activePeer: String?
+    /// True when the call was placed as a video call.
+    private(set) var wantsVideo = false
+    /// When the call connected, for the timer.
+    private(set) var connectedAt: Date?
+
+    var isInCall: Bool { phase != .idle }
+    var isRelayCall: Bool { mode == .relay }
 
     /// Mute our microphone without ending the call.
     var isMuted = false {
@@ -40,99 +55,151 @@ final class MeshVoiceCallManager {
         didSet { bridge?.setSpeaker(isSpeakerOn); relayAudio?.setSpeaker(isSpeakerOn) }
     }
 
-    /// True when the call hops through other phones instead of a direct link.
-    /// Relayed calls are audio only.
-    private(set) var isRelayCall = false
-
     /// Set by the mesh manager: sends one encoded audio chunk to `activePeer`.
     @ObservationIgnored var sendRelayAudio: ((Data, Int) -> Void)?
-    /// Set by the mesh manager: tells the other side a relayed call ended.
-    @ObservationIgnored var sendRelayEnd: ((String) -> Void)?
-    @ObservationIgnored private var relayAudio: RelayCallAudio?
-    @ObservationIgnored private var relaySeq = 0
+    /// Set by the mesh manager: sends a call signal (`end`, `relay`, ...) to a buddy.
+    @ObservationIgnored var sendSignal: ((String, String) -> Void)?
+    /// Set by the mesh manager: shows a short message to the user.
+    @ObservationIgnored var onNotice: ((String) -> Void)?
 
     /// Whether our camera is on and streaming.
     private(set) var isVideoOn = false
-
     /// Latest decoded video frame from the remote buddy.
     private(set) var remoteFrame: CGImage?
-
     /// Our own latest camera frame, for the local preview.
     private(set) var localFrame: CGImage?
 
+    static let ringSeconds: Double = 45
+    static let relaySilenceLimit: TimeInterval = 15
+
+    @ObservationIgnored private var relayAudio: RelayCallAudio?
+    @ObservationIgnored private var relaySeq = 0
+    @ObservationIgnored private var lastRelayHeard = Date()
     @ObservationIgnored private var bridge: AudioBridge?
     @ObservationIgnored private var videoBridge: VideoBridge?
     @ObservationIgnored private var peerID: MCPeerID?
     @ObservationIgnored private weak var session: MCSession?
+    @ObservationIgnored private var callID = UUID()
+    @ObservationIgnored private var pendingStreams: [(InputStream, String)] = []
+    @ObservationIgnored private var ringTask: Task<Void, Never>?
+    @ObservationIgnored private var timeoutTask: Task<Void, Never>?
+    @ObservationIgnored private var watchdogTask: Task<Void, Never>?
 
     /// Kept for symmetry with the connectivity manager; the session is passed
-    /// per-call so calls always use the current session instance.
+    /// per call so calls always use the current session instance.
     func attach(session: MCSession) {}
 
-    /// Places a call to `peerID`. We open the outbound audio stream immediately;
-    /// the callee answers by opening a stream back to us.
-    func startCall(to peerID: MCPeerID, session: MCSession) {
-        guard activePeer == nil else { return }
-        callLog.info("startCall to \(peerID.displayName, privacy: .public)")
-        self.peerID = peerID
-        self.session = session
-        AudioBridge.prewarmMic()    // engine needs mic permission to start (and to play back)
-        VideoBridge.prewarmCamera() // so a two-way video upgrade is instant
-        startBridge(with: peerID, session: session)
-        activePeer = peerID.displayName
+    // MARK: Ringing
+
+    /// We dialled `name`. Waits for their answer.
+    func beginOutgoing(to name: String, video: Bool) {
+        guard phase == .idle else { return }
+        callID = UUID()
+        activePeer = name
+        wantsVideo = video
+        phase = .outgoing
+        AudioBridge.prewarmMic()
+        if video { VideoBridge.prewarmCamera() }
+        startTimeout(notice: "\(name) didn't answer")
     }
 
-    /// Routes an incoming named stream to the audio or video pipeline.
-    func handleIncomingStream(_ stream: InputStream, name: String, from peerID: MCPeerID, session: MCSession) {
-        self.peerID = peerID
-        self.session = session
+    /// `name` is calling us. Rings until we answer, they hang up, or it times out.
+    func receiveInvite(from name: String, video: Bool) {
+        guard phase == .idle else { return }
+        callID = UUID()
+        activePeer = name
+        wantsVideo = video
+        phase = .incoming
+        startRinging()
+        startTimeout(notice: "Missed call from \(name)")
+    }
 
-        if name == AudioBridge.streamName {
-            if bridge == nil {
-                callLog.info("incoming call from \(peerID.displayName, privacy: .public)")
-                AudioBridge.prewarmMic()
-                VideoBridge.prewarmCamera()
-                startBridge(with: peerID, session: session)
-                if activePeer == nil { activePeer = peerID.displayName }
+    /// We called each other at the same moment: treat theirs as the incoming call.
+    func adoptIncoming(video: Bool) {
+        guard phase == .outgoing else { return }
+        wantsVideo = wantsVideo || video
+        phase = .incoming
+    }
+
+    private func startRinging() {
+        ringTask?.cancel()
+        ringTask = Task { [weak self] in
+            while !Task.isCancelled, self?.phase == .incoming {
+                AudioServicesPlayAlertSound(SystemSoundID(kSystemSoundID_Vibrate))
+                try? await Task.sleep(for: .seconds(2))
             }
-            bridge?.attachInputStream(stream)
-        } else if name == VideoBridge.streamName {
-            callLog.info("incoming VIDEO stream from \(peerID.displayName, privacy: .public) -> auto-answer")
-            if activePeer == nil { activePeer = peerID.displayName }
-            ensureVideoBridge(peer: peerID, session: session)
-            videoBridge?.attachInputStream(stream)
-            // The buddy turned their camera on — auto-answer with ours so it's a
-            // two-way video call (like FaceTime), not one-directional.
-            if !isVideoOn { startVideo() }
         }
     }
 
-    // MARK: Video controls
-
-    func toggleVideo() {
-        guard !isRelayCall else { return }
-        isVideoOn ? stopVideo() : startVideo()
+    private func startTimeout(notice: String) {
+        timeoutTask?.cancel()
+        let id = callID
+        timeoutTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.ringSeconds))
+            guard !Task.isCancelled, let self, self.callID == id,
+                  self.phase == .outgoing || self.phase == .incoming else { return }
+            self.endCall(notifyRemote: true, notice: notice)
+        }
     }
 
-    /// Turns video on if it isn't already (used to start a call as video).
-    func enableVideo() {
-        guard !isRelayCall else { return }
-        if !isVideoOn { startVideo() }
+    private func stopRinging() {
+        ringTask?.cancel(); ringTask = nil
+        timeoutTask?.cancel(); timeoutTask = nil
     }
 
-    // MARK: Relayed calls
+    // MARK: Connecting
 
-    /// Starts (or answers) a call that hops through other phones.
-    func startRelayCall(with name: String) {
-        guard activePeer == nil else { return }
-        callLog.info("relay call with \(name, privacy: .public)")
-        AudioBridge.prewarmMic()
-        activePeer = name
-        isRelayCall = true
+    /// Starts the direct (Wi-Fi) call: PCM audio, plus video if asked for.
+    func connectDirect(peerID: MCPeerID, session: MCSession) {
+        guard phase == .outgoing || phase == .incoming, activePeer == peerID.displayName else { return }
+        callLog.info("direct call with \(peerID.displayName, privacy: .public)")
+        stopRinging()
+        self.peerID = peerID
+        self.session = session
+        mode = .direct
+        phase = .active
+        connectedAt = Date()
+        startBridge(with: peerID, session: session)
+        // The other side may have opened its streams before its accept reached us.
+        let pending = pendingStreams
+        pendingStreams = []
+        for (stream, name) in pending { route(stream, name: name) }
+        if wantsVideo, !isVideoOn { startVideo() }
+    }
+
+    /// Starts the mesh call: mu-law audio packets over any link.
+    func connectRelay() {
+        guard phase == .outgoing || phase == .incoming, let name = activePeer else { return }
+        callLog.info("mesh call with \(name, privacy: .public)")
+        stopRinging()
+        closePendingStreams()
+        phase = .active
+        connectedAt = Date()
+        startRelayAudio()
+        if wantsVideo { onNotice?("Video needs both iPhones on Wi-Fi in range. Audio only for now.") }
+    }
+
+    /// The direct Wi-Fi link dropped mid-call: keep talking over the mesh.
+    func switchToRelay() {
+        guard phase == .active, mode == .direct else { return }
+        callLog.info("direct link lost, switching to mesh audio")
+        bridge?.stop(); bridge = nil
+        videoBridge?.stop(); videoBridge = nil
+        isVideoOn = false
+        remoteFrame = nil
+        localFrame = nil
+        startRelayAudio()
+        onNotice?("Wi-Fi link lost. Call continues over the mesh, audio only.")
+    }
+
+    private func startRelayAudio() {
+        mode = .relay
         relaySeq = 0
+        lastRelayHeard = Date()
+        let id = callID
         let audio = RelayCallAudio { [weak self] chunk in
             Task { @MainActor in
-                guard let self, self.isRelayCall else { return }
+                guard let self, self.callID == id, self.mode == .relay else { return }
                 self.relaySeq += 1
                 self.sendRelayAudio?(chunk, self.relaySeq)
             }
@@ -140,10 +207,78 @@ final class MeshVoiceCallManager {
         relayAudio = audio
         audio.setMuted(isMuted)
         audio.start(speaker: isSpeakerOn)
+        startWatchdog()
+    }
+
+    private func startWatchdog() {
+        watchdogTask?.cancel()
+        let id = callID
+        watchdogTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3))
+                guard let self, self.callID == id, self.phase == .active, self.mode == .relay else { return }
+                if Date().timeIntervalSince(self.lastRelayHeard) > Self.relaySilenceLimit {
+                    let name = self.activePeer ?? "your buddy"
+                    self.endCall(notifyRemote: true, notice: "Lost \(name). Call ended.")
+                    return
+                }
+            }
+        }
     }
 
     func playRelay(_ audio: Data, seq: Int) {
+        guard mode == .relay else { return }
+        lastRelayHeard = Date()
         relayAudio?.play(audio, seq: seq)
+    }
+
+    // MARK: Streams
+
+    /// Routes an incoming named stream to the audio or video pipeline. Only the
+    /// buddy we're calling may open one; anything else is refused.
+    func handleIncomingStream(_ stream: InputStream, name: String, from peerID: MCPeerID, session: MCSession) {
+        guard activePeer == peerID.displayName else { stream.close(); return }
+        switch phase {
+        case .active where mode == .direct:
+            self.peerID = peerID
+            self.session = session
+            route(stream, name: name)
+        case .outgoing, .incoming:
+            pendingStreams.append((stream, name))
+        default:
+            stream.close()
+        }
+    }
+
+    private func route(_ stream: InputStream, name: String) {
+        if name == AudioBridge.streamName {
+            bridge?.attachInputStream(stream)
+        } else if name == VideoBridge.streamName {
+            callLog.info("incoming video stream -> answering with ours")
+            ensureVideoBridge()
+            videoBridge?.attachInputStream(stream)
+            // They turned their camera on: answer with ours, like FaceTime.
+            if !isVideoOn { startVideo() }
+        } else {
+            stream.close()
+        }
+    }
+
+    private func closePendingStreams() {
+        pendingStreams.forEach { $0.0.close() }
+        pendingStreams = []
+    }
+
+    // MARK: Video controls
+
+    var canVideo: Bool { phase == .active && mode == .direct }
+
+    func toggleVideo() {
+        guard canVideo else {
+            if phase == .active { onNotice?("Video needs both iPhones on Wi-Fi in range.") }
+            return
+        }
+        isVideoOn ? stopVideo() : startVideo()
     }
 
     func flipCamera() {
@@ -151,9 +286,9 @@ final class MeshVoiceCallManager {
     }
 
     private func startVideo() {
-        guard let peerID, let session else { callLog.error("startVideo: no peer/session"); return }
+        guard let peerID, session != nil else { callLog.error("startVideo: no peer/session"); return }
         callLog.info("startVideo -> sending our camera to \(peerID.displayName, privacy: .public)")
-        ensureVideoBridge(peer: peerID, session: session)
+        ensureVideoBridge()
         videoBridge?.startSending()
         isVideoOn = true
     }
@@ -164,29 +299,43 @@ final class MeshVoiceCallManager {
         localFrame = nil
     }
 
-    func endCall(notifyRemote: Bool = true) {
-        if isRelayCall {
-            relayAudio?.stop()
-            relayAudio = nil
-            isRelayCall = false
-            if notifyRemote, let peer = activePeer { sendRelayEnd?(peer) }
-        }
-        bridge?.stop()
-        bridge = nil
-        videoBridge?.stop()
-        videoBridge = nil
+    // MARK: Ending
+
+    /// Hangs up, declines, or cancels, whichever applies. `notice` is shown to
+    /// the user when the call ended for a reason other than their own tap.
+    func endCall(notifyRemote: Bool = true, notice: String? = nil) {
+        guard phase != .idle else { return }
+        let peer = activePeer
+        callID = UUID()
+        stopRinging()
+        watchdogTask?.cancel(); watchdogTask = nil
+        closePendingStreams()
+        relayAudio?.stop(); relayAudio = nil
+        bridge?.stop(); bridge = nil
+        videoBridge?.stop(); videoBridge = nil
+        phase = .idle
+        mode = nil
+        wantsVideo = false
+        connectedAt = nil
         isMuted = false
         isVideoOn = false
         remoteFrame = nil
         localFrame = nil
         activePeer = nil
         peerID = nil
+        session = nil
+        if notifyRemote, let peer { sendSignal?("end", peer) }
+        if let notice { onNotice?(notice) }
     }
 
     private func startBridge(with peerID: MCPeerID, session: MCSession) {
+        let id = callID
         let newBridge = AudioBridge(peerID: peerID, session: session) { [weak self] in
-            // Fired when the remote stream ends (peer hung up).
-            Task { @MainActor in self?.endCall() }
+            // The remote audio stream ended: they hung up or the link failed.
+            Task { @MainActor in
+                guard let self, self.callID == id, self.mode == .direct else { return }
+                self.endCall(notifyRemote: true, notice: "Call ended")
+            }
         }
         bridge = newBridge
         newBridge.setMuted(isMuted)
@@ -194,16 +343,20 @@ final class MeshVoiceCallManager {
         newBridge.start()
     }
 
-    private func ensureVideoBridge(peer: MCPeerID?, session: MCSession?) {
+    private func ensureVideoBridge() {
         guard videoBridge == nil else { return }
         videoBridge = VideoBridge(
-            peerID: peer,
+            peerID: peerID,
             session: session,
             onLocalFrame: { [weak self] frame in
                 Task { @MainActor in self?.localFrame = frame }
             },
             onRemoteFrame: { [weak self] frame in
                 Task { @MainActor in self?.remoteFrame = frame }
+            },
+            onRemoteEnded: { [weak self] in
+                // They turned their camera off: don't leave their last frame frozen.
+                Task { @MainActor in self?.remoteFrame = nil }
             }
         )
     }
@@ -215,10 +368,7 @@ final class MeshVoiceCallManager {
 /// and output `Stream`s are scheduled on, while `AVAudioEngine` captures the mic
 /// and plays back received audio. Audio frames are length-prefixed Float32 PCM
 /// at a fixed 48 kHz mono format so both ends can reconstruct buffers.
-///
-/// NOTE: This is a prototype pipeline — it compiles and is architecturally
-/// complete, but buffer sizes, the audio-session category, and jitter handling
-/// will need tuning on real devices.
+
 nonisolated final class AudioBridge: NSObject, StreamDelegate, @unchecked Sendable {
 
     /// Name used for the voice audio stream on the `MCSession`.
@@ -476,7 +626,11 @@ nonisolated final class AudioBridge: NSObject, StreamDelegate, @unchecked Sendab
                 drainFrames()
             }
         case .endEncountered, .errorOccurred:
-            onEnded()
+            if aStream === inputStream {
+                onEnded()
+            } else if aStream === outputStream {
+                callLog.error("audio output stream closed")
+            }
         default:
             break
         }
@@ -543,6 +697,7 @@ nonisolated final class VideoBridge: NSObject, AVCaptureVideoDataOutputSampleBuf
     private weak var session: MCSession?
     private let onLocalFrame: (CGImage) -> Void
     private let onRemoteFrame: (CGImage) -> Void
+    private let onRemoteEnded: () -> Void
 
     private let captureSession = AVCaptureSession()
     private let videoOutput = AVCaptureVideoDataOutput()
@@ -574,11 +729,13 @@ nonisolated final class VideoBridge: NSObject, AVCaptureVideoDataOutputSampleBuf
     init(peerID: MCPeerID?,
          session: MCSession?,
          onLocalFrame: @escaping (CGImage) -> Void,
-         onRemoteFrame: @escaping (CGImage) -> Void) {
+         onRemoteFrame: @escaping (CGImage) -> Void,
+         onRemoteEnded: @escaping () -> Void) {
         self.peerID = peerID
         self.session = session
         self.onLocalFrame = onLocalFrame
         self.onRemoteFrame = onRemoteFrame
+        self.onRemoteEnded = onRemoteEnded
         super.init()
     }
 
@@ -808,6 +965,13 @@ nonisolated final class VideoBridge: NSObject, AVCaptureVideoDataOutputSampleBuf
                 inbound.append(contentsOf: chunk[0..<read])
                 drainFrames()
             }
+        case .endEncountered, .errorOccurred:
+            // Only the incoming stream ending means their camera went off.
+            guard aStream === inputStream else { return }
+            aStream.close()
+            inputStream = nil
+            inbound.removeAll()
+            onRemoteEnded()
         default:
             break
         }
