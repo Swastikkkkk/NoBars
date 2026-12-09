@@ -90,7 +90,7 @@ final class MeshBLETransport: NSObject {
         for p in peripherals.values { central?.cancelPeripheralConnection(p) }
         for id in up { onLinkDown(id) }
         peripherals.removeAll(); rxOf.removeAll(); infoOK.removeAll(); notifying.removeAll()
-        centrals.removeAll(); up.removeAll(); reassemblers.removeAll(); outQueues.removeAll(); early.removeAll()
+        centrals.removeAll(); up.removeAll(); reassemblers.removeAll(); outQueues.removeAll(); urgentQueues.removeAll(); early.removeAll()
     }
 
     /// Call when the group changes so peers re-read our info.
@@ -111,9 +111,14 @@ final class MeshBLETransport: NSObject {
 
     // MARK: Sending
 
+    /// Frames waiting to go out on a link: how busy it is right now.
+    func queueDepth(_ link: UUID) -> Int { (outQueues[link]?.count ?? 0) + (urgentQueues[link]?.count ?? 0) }
+    /// Priority lane: voice and call signals go out before anything else.
+    private var urgentQueues: [UUID: [Data]] = [:]
+
     /// `droppable` marks live audio: when the link is already backed up the
     /// chunk is skipped instead of queued, so a call never falls behind.
-    func send(_ data: Data, to link: UUID, droppable: Bool = false, dropAbove: Int = 64) {
+    func send(_ data: Data, to link: UUID, droppable: Bool = false, dropAbove: Int = 64, priority: Bool = false) {
         guard up.contains(link) else { return }
         let maxFrame: Int
         if let p = peripherals[link] {
@@ -125,15 +130,22 @@ final class MeshBLETransport: NSObject {
         nextSeq &+= 1
         guard !frames.isEmpty else { return }
         // Bluetooth is slow: cap the backlog so a busy link doesn't fall minutes behind.
+        if priority {
+            let u = urgentQueues[link, default: []]
+            if droppable && u.count > dropAbove { return }
+            urgentQueues[link] = u + frames
+            pump(link); return
+        }
         var q = outQueues[link, default: []]
-        if droppable && q.count > dropAbove { return }
+        if droppable && queueDepth(link) > dropAbove { return }
         if q.count > 400 { q.removeFirst(q.count - 400) }
         outQueues[link] = q + frames
         pump(link)
     }
 
     private func pump(_ link: UUID) {
-        guard var q = outQueues[link], !q.isEmpty else { return }
+        let isUrgent = !(urgentQueues[link]?.isEmpty ?? true)
+        guard var q = isUrgent ? urgentQueues[link] : outQueues[link], !q.isEmpty else { return }
         if let p = peripherals[link], let rx = rxOf[link] {
             while let frame = q.first, p.canSendWriteWithoutResponse {
                 p.writeValue(frame, for: rx, type: .withoutResponse)
@@ -145,7 +157,12 @@ final class MeshBLETransport: NSObject {
                 q.removeFirst()
             }
         }
-        outQueues[link] = q
+        if isUrgent {
+            urgentQueues[link] = q
+            if q.isEmpty { pump(link) } // lane drained: carry on with the rest
+        } else {
+            outQueues[link] = q
+        }
     }
 
     // MARK: Links
@@ -160,6 +177,7 @@ final class MeshBLETransport: NSObject {
     private func linkDown(_ id: UUID) {
         reassemblers[id] = nil
         outQueues[id] = nil
+        urgentQueues[id] = nil
         early[id] = nil
         guard up.remove(id) != nil else { return }
         onLinkDown(id)

@@ -193,6 +193,7 @@ final class MeshConnectivityManager: NSObject {
         }
         voice.sendRelayVideo = { [weak self] jpeg, seq in
             guard let self, let peer = self.voice.activePeer else { return }
+            self.adaptVideo(to: peer)
             var packet = MeshRelayPacket(kind: .video, senderName: self.myName, to: peer, seq: seq, audio: jpeg)
             MeshCrypto.sign(&packet, with: self.signingKey)
             self.router.markOwn(packet)
@@ -608,6 +609,27 @@ final class MeshConnectivityManager: NSObject {
 
     // MARK: Calls
 
+    // Adaptive mesh video: step quality up while the Bluetooth link to the
+    // buddy has room, down as soon as frames start backing up. Through other
+    // phones it stays at the lightest level so relays aren't swamped.
+    @ObservationIgnored private var videoTier = 0
+    @ObservationIgnored private var videoBusy = 0
+    @ObservationIgnored private var videoTierChecked = Date.distantPast
+
+    private func adaptVideo(to peer: String) {
+        guard let link = bleNameByLink.first(where: { $0.value == peer })?.key else {
+            if videoTier != 0 { videoTier = 0; voice.setMeshVideoTier(0) }
+            return
+        }
+        let depth = ble.queueDepth(link)
+        if depth > 8 { videoBusy += 1 }
+        guard Date().timeIntervalSince(videoTierChecked) > 2 else { return }
+        videoTierChecked = Date()
+        let next = videoBusy > 0 ? max(0, videoTier - 1) : (depth < 4 ? min(2, videoTier + 1) : videoTier)
+        videoBusy = 0
+        if next != videoTier { videoTier = next; voice.setMeshVideoTier(next); note("Mesh video quality \(next + 1)/3") }
+    }
+
     /// Video calls reach anyone in the mesh: full video over direct Wi-Fi
     /// between iPhones, small frames over Bluetooth and through other phones.
     func canVideoCall(_ name: String) -> Bool { connectedPeers.contains(name) || meshBuddies.contains(name) }
@@ -680,7 +702,7 @@ final class MeshConnectivityManager: NSObject {
             try? session.send(data, toPeers: Array(mcTargets), with: voiceChunk ? .unreliable : .reliable)
         }
         for id in bleNameByLink.keys where MeshLink.ble(id) != excluding {
-            ble.send(data, to: id, droppable: voiceChunk, dropAbove: dropAbove)
+            ble.send(data, to: id, droppable: voiceChunk, dropAbove: dropAbove, priority: packet.kind == .voice || packet.kind == .call)
         }
     }
 
@@ -697,7 +719,7 @@ final class MeshConnectivityManager: NSObject {
         }
         if let id = bleNameByLink.first(where: { $0.value == to })?.key, MeshLink.ble(id) != excluding {
             guard let data = MeshCrypto.seal(packet, with: groupKeys.key) else { return }
-            ble.send(data, to: id, droppable: voiceChunk, dropAbove: dropAbove)
+            ble.send(data, to: id, droppable: voiceChunk, dropAbove: dropAbove, priority: packet.kind == .voice || packet.kind == .call)
             return
         }
         broadcast(packet, excluding: excluding)

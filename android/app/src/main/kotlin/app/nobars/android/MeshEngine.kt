@@ -250,7 +250,8 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
         val sealed = MeshCrypto.seal(p, keys.key)
         val droppable = p.kind == MeshPacket.Kind.VOICE || p.kind == MeshPacket.Kind.VIDEO
         val dropAbove = if (p.kind == MeshPacket.Kind.VIDEO) DROP_VIDEO_ABOVE else BleTransport.DROP_AUDIO_ABOVE
-        nameByLink.keys.filter { it != excluding }.forEach { ble.send(sealed, it, droppable, dropAbove) }
+        val priority = p.kind == MeshPacket.Kind.VOICE || p.kind == MeshPacket.Kind.CALL
+        nameByLink.keys.filter { it != excluding }.forEach { ble.send(sealed, it, droppable, dropAbove, priority) }
     }
 
     /** Call traffic goes straight to the addressee when they're a neighbour, otherwise it floods. */
@@ -260,7 +261,8 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
             ?: return broadcast(p, excluding)
         val video = p.kind == MeshPacket.Kind.VIDEO
         ble.send(MeshCrypto.seal(p, keys.key), link, video || p.kind == MeshPacket.Kind.VOICE,
-            if (video) DROP_VIDEO_ABOVE else BleTransport.DROP_AUDIO_ABOVE)
+            if (video) DROP_VIDEO_ABOVE else BleTransport.DROP_AUDIO_ABOVE,
+            priority = p.kind == MeshPacket.Kind.VOICE || p.kind == MeshPacket.Kind.CALL)
     }
 
     private fun sendHello(link: String) {
@@ -439,8 +441,28 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
 
     fun flipCamera() { callVideo?.flip() }
 
+    // Adaptive mesh video, same rules as iOS: up while the direct link has
+    // room, down as soon as frames back up, lightest level through relays.
+    private var videoTier = 0
+    private var videoBusy = 0
+    private var videoTierChecked = 0L
+
+    private fun adaptVideo(peer: String) {
+        val link = nameByLink.entries.firstOrNull { it.value == peer }?.key
+        if (link == null) { videoTier = 0; callVideo?.tier = 0; return }
+        val depth = ble.queueDepth(link)
+        if (depth > DROP_VIDEO_ABOVE) videoBusy++
+        val now = System.currentTimeMillis()
+        if (now - videoTierChecked < 2_000) return
+        videoTierChecked = now
+        val next = if (videoBusy > 0) (videoTier - 1).coerceAtLeast(0) else if (depth < 4) (videoTier + 1).coerceAtMost(2) else videoTier
+        videoBusy = 0
+        if (next != videoTier) { videoTier = next; callVideo?.tier = next; note("Mesh video quality ${next + 1}/3") }
+    }
+
     private fun sendVideoFrame(jpeg: ByteArray) {
         val peer = _state.value.call.peer ?: return
+        adaptVideo(peer)
         if (_state.value.call.phase != CallPhase.ACTIVE) return
         videoSeq++
         val p = MeshPacket(kind = MeshPacket.Kind.VIDEO, senderName = _state.value.name, to = peer, seq = videoSeq, audio = jpeg)
@@ -468,6 +490,7 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
         notifier.cancelCall()
         callAudio?.stop(); callAudio = null
         callVideo?.stop(); callVideo = null
+        videoTier = 0; videoBusy = 0
         MeshService.setCameraActive(context, false)
         _frames.value = CallFrames()
         videoSeq = 0; lastVideoSeq = -1

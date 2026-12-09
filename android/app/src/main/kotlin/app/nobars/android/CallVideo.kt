@@ -13,13 +13,16 @@ import java.util.concurrent.Executors
 
 /**
  * Camera for mesh calls, matching the iOS mesh video format: about 2 frames a
- * second, 160 px wide JPEGs under 6 KB, so they fit through Bluetooth links.
+ * second at 160 px up to 4 a second at 320 px as the link allows, small enough
+ * for Bluetooth.
  */
 class CallVideo(private val context: Context, private val onFrame: (ByteArray, Bitmap) -> Unit) {
     private val executor = Executors.newSingleThreadExecutor()
     private var provider: ProcessCameraProvider? = null
     private var analysis: ImageAnalysis? = null
     @Volatile private var lastSent = 0L
+    /** Quality level 0...2, set by the engine as the link allows. */
+    @Volatile var tier = 0
     @Volatile var front = true
         private set
 
@@ -44,7 +47,8 @@ class CallVideo(private val context: Context, private val onFrame: (ByteArray, B
         a.setAnalyzer(executor) { img ->
             try {
                 val now = System.currentTimeMillis()
-                if (now - lastSent < 500) return@setAnalyzer
+                val (gap, width, q0, max) = TIERS[tier.coerceIn(0, 2)]
+                if (now - lastSent < gap) return@setAnalyzer
                 lastSent = now
                 val raw = img.toBitmap()
                 val m = Matrix().apply {
@@ -52,14 +56,14 @@ class CallVideo(private val context: Context, private val onFrame: (ByteArray, B
                     if (front) postScale(-1f, 1f)
                 }
                 val rotated = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
-                val h = (rotated.height * 160f / rotated.width).toInt().coerceAtLeast(1)
-                val small = Bitmap.createScaledBitmap(rotated, 160, h, true)
-                var q = 35
+                val h = (rotated.height * width.toFloat() / rotated.width).toInt().coerceAtLeast(1)
+                val small = Bitmap.createScaledBitmap(rotated, width, h, true)
+                var q = q0
                 var jpeg: ByteArray
                 do {
                     val out = ByteArrayOutputStream(); small.compress(Bitmap.CompressFormat.JPEG, q, out); jpeg = out.toByteArray(); q -= 8
-                } while (jpeg.size > MAX_FRAME && q > 10)
-                if (jpeg.size <= MAX_FRAME) onFrame(jpeg, small)
+                } while (jpeg.size > max && q > 10)
+                if (jpeg.size <= max) onFrame(jpeg, small)
             } catch (_: Throwable) {
             } finally { img.close() }
         }
@@ -68,7 +72,11 @@ class CallVideo(private val context: Context, private val onFrame: (ByteArray, B
         runCatching { p.bindToLifecycle(ProcessLifecycleOwner.get(), selector, a) }
     }
 
-    companion object { const val MAX_FRAME = 6_000 }
+    companion object {
+        /** (ms between frames, width px, JPEG quality, max bytes): same levels as iOS. */
+        val TIERS = listOf(Tier(500, 160, 30, 6_000), Tier(333, 240, 38, 10_000), Tier(250, 320, 45, 16_000))
+    }
+    data class Tier(val gap: Long, val width: Int, val quality: Int, val max: Int)
 
     fun flip() { front = !front; provider?.let { bind(it) } }
 

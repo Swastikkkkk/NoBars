@@ -6,6 +6,10 @@ Offline mesh chat, live location, SOS and calls for iPhone and Android. No inter
 - `NoBars.apk`: Android 10+. Open it on the phone to install.
 - `NoBars-unsigned.ipa`: iPhone, iOS 26+. Sideload with Sideloadly, or build with `scripts/install-ios.sh` on a Mac.
 
+**New in 1.4**
+- Sharper video over Bluetooth: quality steps up automatically to 320 px at 4 fps when the link has room, and back down when it's busy
+- Voice always goes first: calls get their own priority lane on every Bluetooth link, so video never makes audio stutter
+
 **Fixed in 1.3.1**
 - Android updates now install cleanly over older versions (proper build numbers)
 

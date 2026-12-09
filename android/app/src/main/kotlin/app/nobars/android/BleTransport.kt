@@ -69,6 +69,8 @@ class BleTransport(private val context: Context, private val listener: Listener)
     private val up = HashSet<String>()
     private val reassemblers = HashMap<String, BleFraming.Reassembler>()
     private val queues = HashMap<String, ArrayDeque<ByteArray>>()
+    /** Priority lane: voice and call signals go out before anything else. */
+    private val urgent = HashMap<String, ArrayDeque<ByteArray>>()
     private val early = HashMap<String, MutableList<ByteArray>>()
     private var seq = 1
 
@@ -110,7 +112,7 @@ class BleTransport(private val context: Context, private val listener: Listener)
         up.toList().forEach { listener.onLinkDown(it) }
         clients.clear(); clientMtu.clear(); clientInfoOk.clear(); writing.clear(); writingSince.clear()
         main.removeCallbacks(watchdog)
-        serverDevices.clear(); serverMtu.clear(); up.clear(); reassemblers.clear(); queues.clear(); early.clear()
+        serverDevices.clear(); serverMtu.clear(); up.clear(); reassemblers.clear(); queues.clear(); urgent.clear(); early.clear()
         notifying = null
     }
 
@@ -129,24 +131,27 @@ class BleTransport(private val context: Context, private val listener: Listener)
 
     // MARK: Sending
 
+    /** Frames waiting to go out on a link: how busy it is right now. */
+    fun queueDepth(link: String): Int = (queues[link]?.size ?: 0) + (urgent[link]?.size ?: 0)
+
     /**
      * [droppable] marks live call audio: when the link is already backed up the
      * chunk is skipped rather than queued, so a call never falls behind.
      */
-    fun send(data: ByteArray, link: String, droppable: Boolean = false, dropAbove: Int = DROP_AUDIO_ABOVE) {
+    fun send(data: ByteArray, link: String, droppable: Boolean = false, dropAbove: Int = DROP_AUDIO_ABOVE, priority: Boolean = false) {
         if (link !in up) return
-        if (droppable && (queues[link]?.size ?: 0) > dropAbove) return
+        if (droppable && (if (priority) (urgent[link]?.size ?: 0) else queueDepth(link)) > dropAbove) return
         val addr = link.substring(2)
         val mtu = if (link.startsWith("c:")) clientMtu[addr] ?: 23 else serverMtu[addr] ?: 23
         val frames = runCatching { BleFraming.split(data, seq++, maxOf(20, mtu - 3)) }.getOrNull() ?: return
-        val q = queues.getOrPut(link) { ArrayDeque() }
+        val q = (if (priority) urgent else queues).getOrPut(link) { ArrayDeque() }
         frames.forEach { q.addLast(it) }
         while (q.size > MAX_QUEUE) q.removeFirst()
         pump(link)
     }
 
     private fun pump(link: String) {
-        val q = queues[link] ?: return
+        val q = urgent[link]?.takeIf { it.isNotEmpty() } ?: queues[link] ?: return
         if (q.isEmpty()) return
         val addr = link.substring(2)
         if (link.startsWith("c:")) {
@@ -215,7 +220,7 @@ class BleTransport(private val context: Context, private val listener: Listener)
     }
 
     private fun linkDown(link: String) {
-        reassemblers.remove(link); queues.remove(link); early.remove(link)
+        reassemblers.remove(link); queues.remove(link); urgent.remove(link); early.remove(link)
         if (notifying == link) notifying = null
         if (up.remove(link)) listener.onLinkDown(link)
     }

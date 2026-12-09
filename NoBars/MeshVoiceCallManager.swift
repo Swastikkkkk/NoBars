@@ -235,6 +235,9 @@ final class MeshVoiceCallManager {
         }
     }
 
+    /// Sets mesh video quality (0 = 160 px at 2 fps ... 2 = 320 px at 4 fps).
+    func setMeshVideoTier(_ tier: Int) { videoBridge?.meshTier = tier }
+
     /// A video frame that came through the mesh (any phone, any link).
     func showRelayFrame(_ jpeg: Data, seq: Int) {
         guard mode == .relay else { return }
@@ -767,6 +770,10 @@ nonisolated final class VideoBridge: NSObject, AVCaptureVideoDataOutputSampleBuf
     /// Mesh mode: when set, frames are handed out as small JPEGs (about 2 fps,
     /// 160 px wide) to travel the mesh as `video` packets, instead of a stream.
     var meshSend: ((Data) -> Void)?
+    /// Mesh video quality, 0...2, raised and lowered by the mesh manager as the link allows.
+    nonisolated(unsafe) var meshTier = 0
+    /// (every Nth camera frame at 30 fps, width px, JPEG quality, max bytes)
+    static let meshTiers: [(Int, CGFloat, Double, Int)] = [(15, 160, 0.30, 6_000), (10, 240, 0.38, 10_000), (8, 320, 0.45, 16_000)]
 
     init(peerID: MCPeerID?,
          session: MCSession?,
@@ -880,7 +887,8 @@ nonisolated final class VideoBridge: NSObject, AVCaptureVideoDataOutputSampleBuf
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         frameCounter &+= 1
         let mesh = meshSend
-        if frameCounter % (mesh == nil ? 3 : 15) != 0 { return } // ~10 fps direct, ~2 fps over the mesh
+        let tier = Self.meshTiers[max(0, min(2, meshTier))]
+        if frameCounter % (mesh == nil ? 3 : tier.0) != 0 { return } // ~10 fps direct, 2 to 4 fps over the mesh
 
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
@@ -890,7 +898,7 @@ nonisolated final class VideoBridge: NSObject, AVCaptureVideoDataOutputSampleBuf
 
         // Downscale ONCE, then reuse the small image for both the local preview
         // and transmission — half the Core Image work per frame (less lag).
-        let targetWidth: CGFloat = mesh == nil ? 400 : 160
+        let targetWidth: CGFloat = mesh == nil ? 400 : tier.1
         let small: CIImage
         if oriented.extent.width > targetWidth {
             let scale = targetWidth / oriented.extent.width
@@ -904,13 +912,13 @@ nonisolated final class VideoBridge: NSObject, AVCaptureVideoDataOutputSampleBuf
         }
 
         let options: [CIImageRepresentationOption: Any] = [
-            CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): mesh == nil ? 0.4 : 0.3
+            CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): mesh == nil ? 0.4 : tier.2
         ]
         guard let jpeg = ciContext.jpegRepresentation(of: small,
                                                       colorSpace: CGColorSpaceCreateDeviceRGB(),
                                                       options: options) else { return }
         if let mesh {
-            if jpeg.count <= 6_000 { mesh(jpeg) } // keep each frame small enough for Bluetooth
+            if jpeg.count <= tier.3 { mesh(jpeg) } // keep each frame small enough for Bluetooth
             return
         }
 

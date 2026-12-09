@@ -160,7 +160,7 @@ class MuLawTest {
     @Test fun videoFrameFitsBluetoothFraming() {
         // Largest frame the camera code sends, at a typical negotiated MTU (185).
         val p = MeshPacket(kind = MeshPacket.Kind.VIDEO, senderName = "Swastik's iPhone", to = "Pixel 8",
-            seq = 99_999, audio = ByteArray(6_000) { (it * 7).toByte() })
+            seq = 99_999, audio = ByteArray(16_000) { (it * 7).toByte() })
         MeshCrypto.sign(p, SigningKey())
         val sealed = MeshCrypto.seal(p, GroupKeys("calls").key)
         assertTrue(BleFraming.split(sealed, 1, 182).size <= 255, "sealed video frame is ${sealed.size} bytes")
