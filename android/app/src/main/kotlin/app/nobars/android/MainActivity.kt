@@ -38,8 +38,14 @@ import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.animation.core.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,12 +63,6 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private val Accent = Color(0xFF734DF2)
-private val Alert = Color(0xFFF23B4D)
-private val Bg1 = Color(0xFF0F0D21)
-private val Bg2 = Color(0xFF1A1233)
-private val Card = Color.White.copy(alpha = 0.06f)
-private val Stroke = Color.White.copy(alpha = 0.08f)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,7 +70,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg1, surface = Bg2)) {
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Bg1, Bg2)))) {
+                Box(Modifier.fillMaxSize()) {
+                    Backdrop()
                     App(MeshEngine.get(this@MainActivity))
                 }
             }
@@ -189,7 +190,9 @@ private fun CallScreen(c: CallState, engine: MeshEngine, onAccept: () -> Unit, o
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(c.phase) { while (c.phase == CallPhase.ACTIVE) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1_000) } }
     val frames by engine.frames.collectAsState()
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Bg1, Color.Black)))) {
+    Box(Modifier.fillMaxSize().background(Bg2)) {
+    Backdrop()
+    Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Accent.copy(alpha = 0.3f), Color.Transparent), radius = 900f)))
     frames.remote?.let {
         androidx.compose.foundation.Image(it.asImageBitmap(), "Video from ${c.peer}", Modifier.fillMaxSize(),
             contentScale = androidx.compose.ui.layout.ContentScale.Crop)
@@ -208,8 +211,14 @@ private fun CallScreen(c: CallState, engine: MeshEngine, onAccept: () -> Unit, o
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(if (frames.remote != null) 8.dp else 64.dp))
-        if (frames.remote == null) Box(Modifier.size(112.dp).clip(CircleShape).background(Accent.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
-            Text(initials(c.peer ?: "?"), color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.SemiBold)
+        if (frames.remote == null) Box(Modifier.size(220.dp), contentAlignment = Alignment.Center) {
+            val pulse = rememberInfiniteTransition(label = "pulse")
+            val p by pulse.animateFloat(0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "p")
+            if (c.phase != CallPhase.ACTIVE) listOf(0f, 0.33f, 0.66f).forEach { o ->
+                val k = (p + o) % 1f
+                Box(Modifier.size((112 + 100 * k).dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.22f * (1 - k)), CircleShape))
+            }
+            Avatar(c.peer ?: "?", 112)
         }
         Spacer(Modifier.height(18.dp))
         Text(c.peer ?: "", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
@@ -314,73 +323,45 @@ private fun Home(engine: MeshEngine, s: MeshState, permissionError: String?, onC
     val listState = rememberLazyListState()
     LaunchedEffect(s.messages.size) { if (s.messages.isNotEmpty()) listState.animateScrollToItem(s.messages.size - 1) }
 
+    var tab by remember { mutableIntStateOf(0) }
+    var seen by remember { mutableIntStateOf(s.messages.size) }
+    if (tab == 1) seen = s.messages.size
+    val unread = (s.messages.size - seen).coerceAtLeast(0)
+
     Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
         // Header
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(s.name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text(if (s.group.isEmpty()) "Open mesh" else "#${s.group}", color = Color.White.copy(alpha = 0.4f), fontSize = 13.sp)
+                Text(if (tab == 0) s.name else "Chat", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (s.group.isEmpty()) Icons.Filled.Public else Icons.Filled.Lock, null, tint = Color.White.copy(alpha = 0.45f), modifier = Modifier.size(11.dp))
+                    Text(" " + (if (s.group.isEmpty()) "Open mesh" else s.group), color = Color.White.copy(alpha = 0.45f), fontSize = 13.sp)
+                }
             }
             StatusPill(s)
-            IconButton(onClick = { showSettings = true }) { Icon(Icons.Filled.Settings, "Settings", tint = Color.White.copy(alpha = 0.7f)) }
+            IconButton(onClick = { showSettings = true }) { Icon(Icons.Filled.Settings, "Settings", tint = Color.White.copy(alpha = 0.6f)) }
         }
 
-        if (!s.live && permissionError == null) {
-            Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card).padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text("Mesh is off. Turn on Bluetooth, then start it.", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = onRetryPermissions) { Text("Start") }
-            }
+        if (!s.live && permissionError == null) Banner("Mesh is off. Turn on Bluetooth and it starts by itself.", "Start", onRetryPermissions)
+        permissionError?.let { Banner(it, "Allow", onRetryPermissions) }
+
+        Box(Modifier.weight(1f)) {
+            if (tab == 0) MeshTab(engine, s, onCall, onChat = { tab = 1 })
+            else ChatTab(engine, s, listState, draft, onDraft = { draft = it })
         }
 
-        permissionError?.let {
-            Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card).padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(it, color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = onRetryPermissions) { Text("Allow") }
-            }
-        }
-
-        // Crew
-        val crew = s.connected.map { it to false } + s.viaMesh.map { it to true }
-        if (crew.isNotEmpty()) {
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(crew, key = { it.first }) { (name, via) -> BuddyChip(name, via, s, onCall = { video -> onCall(name, video) }) }
-            }
-            Spacer(Modifier.height(10.dp))
-        }
-
-        // Chat
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (s.messages.isEmpty()) item {
-                Text(if (s.live) "No messages yet. Say hi, it reaches everyone in range, hop by hop."
-                     else "Messages show up here once the mesh is on.",
-                    color = Color.White.copy(alpha = 0.4f), fontSize = 14.sp, modifier = Modifier.padding(top = 40.dp).fillMaxWidth())
-            }
-            items(s.messages, key = { it.id }) { m -> MessageRow(m, mine = m.sender == s.name) }
-        }
-
-        // Composer + SOS
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            SosButton(s.sos) { if (s.sos) engine.stopSos() else engine.startSos() }
-            Spacer(Modifier.width(10.dp))
-            Row(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(Card).border(1.dp, Stroke, RoundedCornerShape(24.dp))
-                .padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.foundation.text.BasicTextField(
-                    value = draft, onValueChange = { draft = it }, singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 15.sp),
-                    cursorBrush = androidx.compose.ui.graphics.SolidColor(Accent),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = { engine.sendMessage(draft); draft = "" }),
-                    modifier = Modifier.weight(1f).padding(vertical = 14.dp),
-                    decorationBox = { inner ->
-                        if (draft.isEmpty()) Text("Message the mesh", color = Color.White.copy(alpha = 0.35f), fontSize = 15.sp)
-                        inner()
+        // Tab bar
+        Row(Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 8.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.06f))
+            .border(1.dp, Stroke, CircleShape).padding(5.dp)) {
+            listOf(Triple("Mesh", Icons.Filled.Hub, 0), Triple("Chat", Icons.Filled.ChatBubble, 1)).forEach { (label, icon, i) ->
+                val on = tab == i
+                Row(Modifier.weight(1f).clip(CircleShape).background(if (on) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+                    .clickable { tab = i }.padding(vertical = 10.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, null, tint = if (on) Color.White else Color.White.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
+                    Text("  $label", color = if (on) Color.White else Color.White.copy(alpha = 0.5f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    if (i == 1 && unread > 0) Box(Modifier.padding(start = 6.dp).size(18.dp).clip(CircleShape).background(Alert), contentAlignment = Alignment.Center) {
+                        Text("$unread", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
-                )
-                IconButton(onClick = { engine.sendMessage(draft); draft = "" }, enabled = draft.isNotBlank()) {
-                    Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = if (draft.isNotBlank()) Accent else Color.White.copy(alpha = 0.25f))
                 }
             }
         }
@@ -394,11 +375,104 @@ private fun Home(engine: MeshEngine, s: MeshState, permissionError: String?, onC
 }
 
 @Composable
+private fun Banner(text: String, action: String, onClick: () -> Unit) {
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card)
+        .border(1.dp, Stroke, RoundedCornerShape(16.dp)).padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(text, color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp, modifier = Modifier.weight(1f))
+        TextButton(onClick = onClick) { Text(action, color = Color.White, fontWeight = FontWeight.SemiBold) }
+    }
+}
+
+@Composable
+private fun MeshTab(engine: MeshEngine, s: MeshState, onCall: (String, Boolean) -> Unit, onChat: () -> Unit) {
+    val crew = s.connected.map { it to false } + s.viaMesh.map { it to true }
+    val n = crew.size
+    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        item {
+            MeshRadar(s, Modifier.fillMaxWidth().padding(horizontal = 36.dp, vertical = 8.dp))
+            Text(when { !s.live -> "Mesh is off"; n == 0 -> "Looking for your crew"; n == 1 -> "1 buddy in reach"; else -> "$n buddies in reach" },
+                color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Text(when { !s.live -> "Turn on Bluetooth to join phones around you."; n == 0 -> "Phones in your group link up automatically."
+                        else -> "Messages, location and calls reach everyone, hop by hop." },
+                color = Color.White.copy(alpha = 0.45f), fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 24.dp, end = 24.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatCard("${s.connected.size}", "Nearby", Icons.Filled.People, Modifier.weight(1f))
+                StatCard("${s.viaMesh.size}", "Via mesh", Icons.Filled.Hub, Modifier.weight(1f))
+                StatCard(if (s.sos) "On" else "Off", "SOS beacon", Icons.Filled.LocationOn, Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                QuickAction(Icons.Filled.ChatBubble, "Chat", modifier = Modifier.weight(1f), onClick = onChat)
+                QuickAction(Icons.Filled.Call, "Call", modifier = Modifier.weight(1f), onClick = {
+                    crew.firstOrNull()?.let { onCall(it.first, false) } ?: engine.flashMessage("No one in reach yet")
+                })
+                QuickAction(Icons.Filled.Videocam, "Video", modifier = Modifier.weight(1f), onClick = {
+                    crew.firstOrNull()?.let { onCall(it.first, true) } ?: engine.flashMessage("No one in reach yet")
+                })
+                QuickAction(Icons.Filled.Warning, if (s.sos) "Stop SOS" else "SOS", tint = Alert, filled = s.sos, modifier = Modifier.weight(1f),
+                    onClick = { if (s.sos) engine.stopSos() else engine.startSos() })
+            }
+            if (crew.isNotEmpty()) {
+                Text("CREW", color = Color.White.copy(alpha = 0.35f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
+                    modifier = Modifier.padding(start = 20.dp, top = 26.dp, bottom = 10.dp))
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(crew, key = { it.first }) { (name, via) -> BuddyChip(name, via, s, onCall = { video -> onCall(name, video) }) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatTab(engine: MeshEngine, s: MeshState, listState: androidx.compose.foundation.lazy.LazyListState, draft: String, onDraft: (String) -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (s.messages.isEmpty()) item {
+                Column(Modifier.fillMaxWidth().padding(top = 80.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(64.dp).clip(CircleShape).background(Card).border(1.dp, Stroke, CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.ChatBubble, null, tint = Color.White.copy(alpha = 0.6f))
+                    }
+                    Text(if (s.live) "Say hi. It reaches everyone in range, hop by hop." else "Messages show up here once the mesh is on.",
+                        color = Color.White.copy(alpha = 0.45f), fontSize = 14.sp, modifier = Modifier.padding(top = 14.dp, start = 40.dp, end = 40.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
+            }
+            items(s.messages, key = { it.id }) { m -> MessageRow(m, mine = m.sender == s.name) }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).clip(RoundedCornerShape(26.dp)).background(Card).border(1.dp, Stroke, RoundedCornerShape(26.dp))
+                .padding(start = 18.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.text.BasicTextField(
+                    value = draft, onValueChange = onDraft, singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 15.sp),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(Accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = { engine.sendMessage(draft); onDraft("") }),
+                    modifier = Modifier.weight(1f).padding(vertical = 15.dp),
+                    decorationBox = { inner ->
+                        if (draft.isEmpty()) Text("Message the mesh", color = Color.White.copy(alpha = 0.35f), fontSize = 15.sp)
+                        inner()
+                    }
+                )
+                Box(Modifier.size(40.dp).clip(CircleShape).background(if (draft.isNotBlank()) Brush.linearGradient(listOf(Accent, AccentDeep))
+                        else Brush.linearGradient(listOf(Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.08f))))
+                    .clickable(enabled = draft.isNotBlank()) { engine.sendMessage(draft); onDraft("") }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = Color.White.copy(alpha = if (draft.isNotBlank()) 1f else 0.3f), modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun StatusPill(s: MeshState) {
     val (dot, label) = when {
         !s.live -> Color.Gray to "Offline"
         s.connected.isEmpty() -> Color(0xFFFFC107) to "Scanning"
-        else -> Color(0xFF34C759) to "${s.connected.size} nearby"
+        else -> Mint to "${s.connected.size} nearby"
     }
     Row(Modifier.clip(CircleShape).background(Card).padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
@@ -412,13 +486,11 @@ private fun BuddyChip(name: String, viaMesh: Boolean, s: MeshState, onCall: (Boo
     val sos = name in s.emergencies
     val buddy = s.buddies[name]
     Column(
-        Modifier.width(96.dp).clip(RoundedCornerShape(18.dp)).background(if (sos) Alert.copy(alpha = 0.18f) else Card)
-            .border(1.dp, if (sos) Alert.copy(alpha = 0.6f) else Stroke, RoundedCornerShape(18.dp)).padding(vertical = 12.dp),
+        Modifier.width(112.dp).clip(RoundedCornerShape(22.dp)).background(if (sos) Alert.copy(alpha = 0.18f) else Card)
+            .border(1.dp, if (sos) Alert.copy(alpha = 0.6f) else Stroke, RoundedCornerShape(22.dp)).padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(Modifier.size(44.dp).clip(CircleShape).background(Accent.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
-            Text(initials(name), color = Color.White, fontWeight = FontWeight.SemiBold)
-        }
+        Avatar(name, 48)
         Spacer(Modifier.height(6.dp))
         Text(name.substringBefore(' '), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, maxLines = 1)
         when {
@@ -427,20 +499,21 @@ private fun BuddyChip(name: String, viaMesh: Boolean, s: MeshState, onCall: (Boo
                 Text(" SOS", color = Alert, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
             buddy != null && s.me != null -> Text(distanceAndBearing(s.me, buddy), color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
-            viaMesh -> Text("via mesh", color = Color.White.copy(alpha = 0.35f), fontSize = 10.sp)
+            viaMesh -> Text("via mesh", color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
+            else -> Text("Bluetooth", color = Mint.copy(alpha = 0.9f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(
-                Modifier.size(30.dp).clip(CircleShape).background(Accent.copy(alpha = 0.18f))
+                Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.09f))
                     .clickable(enabled = s.call.phase == CallPhase.IDLE) { onCall(false) },
                 contentAlignment = Alignment.Center
-            ) { Icon(Icons.Filled.Call, "Call $name", tint = Accent, modifier = Modifier.size(16.dp)) }
+            ) { Icon(Icons.Filled.Call, "Call $name", tint = Color.White, modifier = Modifier.size(16.dp)) }
             Box(
-                Modifier.size(30.dp).clip(CircleShape).background(Accent.copy(alpha = 0.18f))
+                Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.09f))
                     .clickable(enabled = s.call.phase == CallPhase.IDLE) { onCall(true) },
                 contentAlignment = Alignment.Center
-            ) { Icon(Icons.Filled.Videocam, "Video call $name", tint = Accent, modifier = Modifier.size(16.dp)) }
+            ) { Icon(Icons.Filled.Videocam, "Video call $name", tint = Color.White, modifier = Modifier.size(16.dp)) }
         }
     }
 }
@@ -453,13 +526,20 @@ private fun MessageRow(m: ChatMessage, mine: Boolean) {
         return
     }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-        if (!mine) Text(m.sender, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp, bottom = 2.dp))
-        Box(
-            Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(18.dp))
-                .background(if (mine) Accent else Card).padding(horizontal = 14.dp, vertical = 10.dp)
-        ) { Text(m.text, color = Color.White, fontSize = 15.sp) }
+        Row(verticalAlignment = Alignment.Bottom) {
+            if (!mine) { Avatar(m.sender, 28); Spacer(Modifier.width(8.dp)) }
+            Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+                if (!mine) Text(m.sender, color = Color.White.copy(alpha = 0.45f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp, bottom = 2.dp))
+                Box(
+                    Modifier.widthIn(max = 290.dp).clip(RoundedCornerShape(22.dp))
+                        .background(if (mine) Brush.linearGradient(listOf(Accent, AccentDeep)) else Brush.linearGradient(listOf(Card, Card)))
+                        .border(0.75.dp, Color.White.copy(alpha = if (mine) 0.18f else 0.08f), RoundedCornerShape(22.dp))
+                        .padding(horizontal = 15.dp, vertical = 10.dp)
+                ) { Text(m.text, color = Color.White, fontSize = 15.sp) }
+            }
+        }
         Text(
-            (if (m.pending) "Queued · " else "") + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(m.time)),
+            (if (m.pending) "Queued · " else if (mine) "Sent · " else "") + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(m.time)),
             color = Color.White.copy(alpha = 0.3f), fontSize = 10.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
         )
     }
