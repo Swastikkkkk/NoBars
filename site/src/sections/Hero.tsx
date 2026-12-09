@@ -1,4 +1,6 @@
-import { useRef } from "react"
+import { useRef, useState } from "react"
+import { DemoModal } from "@/components/DemoModal"
+import type { Tab } from "@/components/MockApp"
 import gsap from "gsap"
 import { useGSAP } from "@gsap/react"
 import { LuArrowRight, LuPlay } from "react-icons/lu"
@@ -10,6 +12,7 @@ import { asset } from "@/lib/site"
 
 export function Hero() {
   const root = useRef<HTMLElement>(null)
+  const [demo, setDemo] = useState<{ tab: Tab; android?: boolean } | null>(null)
   useGSAP(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
     const tl = gsap.timeline({ defaults: { ease: "power3.out" } })
@@ -54,11 +57,30 @@ export function Hero() {
       </div>
 
       <div className="relative mx-auto mt-20 flex max-w-5xl items-end justify-center px-5 pb-0 [perspective:1600px]">
-        <IPhone src={asset("shots/chat.webp")} alt="Chat in NoBars on iPhone" className="hero-phone-l relative z-0 -mr-10 hidden w-[230px] translate-y-10 -rotate-6 sm:block" />
-        <IPhone src={asset("shots/home.webp")} alt="NoBars home screen on iPhone" eager className="hero-phone-c relative z-10 w-[270px] sm:w-[300px]" />
-        <AndroidPhone src={asset("shots/map.webp")} alt="Live map in NoBars on Android" className="hero-phone-r relative z-0 -ml-10 hidden w-[230px] translate-y-10 rotate-6 sm:block" />
+        <button type="button" onClick={() => setDemo({ tab: "chat" })} aria-label="Try the chat demo" className="hero-phone-l group relative z-0 -mr-10 hidden w-[230px] translate-y-10 -rotate-6 cursor-pointer sm:block">
+          <IPhone src={asset("shots/chat.webp")} alt="Chat in NoBars on iPhone" className="transition-transform duration-500 group-hover:-translate-y-3" />
+          <TryPill />
+        </button>
+        <button type="button" onClick={() => setDemo({ tab: "home" })} aria-label="Try the home screen demo" className="hero-phone-c group relative z-10 w-[270px] cursor-pointer sm:w-[300px]">
+          <IPhone src={asset("shots/home.webp")} alt="NoBars home screen on iPhone" eager className="transition-transform duration-500 group-hover:-translate-y-3" />
+          <TryPill />
+        </button>
+        <button type="button" onClick={() => setDemo({ tab: "map", android: true })} aria-label="Try the live map demo" className="hero-phone-r group relative z-0 -ml-10 hidden w-[230px] translate-y-10 rotate-6 cursor-pointer sm:block">
+          <AndroidPhone src={asset("shots/map.webp")} alt="Live map in NoBars on Android" className="transition-transform duration-500 group-hover:-translate-y-3" />
+          <TryPill />
+        </button>
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-48 bg-gradient-to-t from-black to-transparent" />
       </div>
+      <p className="relative z-30 -mt-24 pb-10 text-center text-[13px] text-white/45">Tap a phone to try it</p>
+      {demo && <DemoModal tab={demo.tab} android={demo.android} onClose={() => setDemo(null)} />}
     </section>
+  )
+}
+
+function TryPill() {
+  return (
+    <span className="pointer-events-none absolute left-1/2 top-[42%] z-30 -translate-x-1/2 scale-90 rounded-full bg-white px-4 py-2 text-[13px] font-semibold text-black opacity-0 shadow-2xl transition-all duration-300 group-hover:scale-100 group-hover:opacity-100">
+      Tap to try
+    </span>
   )
 }

@@ -1,7 +1,8 @@
+import type React from "react"
 import { cn } from "@/lib/utils"
 
 /** iPhone 17 Pro style: titanium band, thin black bezel, side buttons, glass sheen. */
-export function IPhone({ src, alt, className, eager }: { src: string; alt: string; className?: string; eager?: boolean }) {
+export function IPhone({ src, alt, className, eager, children }: { src?: string; alt?: string; className?: string; eager?: boolean; children?: React.ReactNode }) {
   return (
     <div className={cn("relative aspect-[640/1391]", className)}>
       {/* side buttons */}
@@ -13,7 +14,7 @@ export function IPhone({ src, alt, className, eager }: { src: string; alt: strin
       <div className="absolute inset-0 rounded-[15%/7%] bg-[linear-gradient(135deg,#9a9aa0_0%,#4a4a4f_18%,#2a2a2d_50%,#55555a_82%,#a5a5aa_100%)] p-[1.6%] shadow-[0_50px_120px_-30px_rgba(0,0,0,1),0_20px_40px_-20px_rgba(0,0,0,0.8)]">
         <div className="h-full w-full rounded-[14%/6.5%] bg-[#0a0a0a] p-[3.2%] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)]">
           <div className="relative h-full w-full overflow-hidden rounded-[11.5%/5.4%] bg-black">
-            <img src={src} alt={alt} loading={eager ? "eager" : "lazy"} className="h-full w-full object-cover object-top" />
+            {children ?? <img src={src} alt={alt} loading={eager ? "eager" : "lazy"} className="h-full w-full object-cover object-top" />}
             <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(120deg,rgba(255,255,255,0.10)_0%,rgba(255,255,255,0.02)_30%,transparent_45%)]" />
           </div>
         </div>
@@ -24,7 +25,7 @@ export function IPhone({ src, alt, className, eager }: { src: string; alt: strin
 }
 
 /** Pixel-style Android: flat aluminium frame, punch-hole camera, buttons on the right. */
-export function AndroidPhone({ src, alt, className, time = "9:41" }: { src: string; alt: string; className?: string; time?: string }) {
+export function AndroidPhone({ src, alt, className, time = "9:41", children }: { src?: string; alt?: string; className?: string; time?: string; children?: React.ReactNode }) {
   return (
     <div className={cn("relative aspect-[640/1391]", className)}>
       <span className="absolute -right-[3px] top-[20%] h-[6%] w-[4px] rounded-r-[2px] bg-[linear-gradient(270deg,#8c8c90,#3a3a3d)]" />
@@ -32,7 +33,7 @@ export function AndroidPhone({ src, alt, className, time = "9:41" }: { src: stri
       <div className="absolute inset-0 rounded-[11%/5%] bg-[linear-gradient(160deg,#c9c9cc_0%,#77777b_12%,#3c3c3f_45%,#6e6e72_88%,#bdbdc0_100%)] p-[1.4%] shadow-[0_50px_120px_-30px_rgba(0,0,0,1),0_20px_40px_-20px_rgba(0,0,0,0.8)]">
         <div className="h-full w-full rounded-[10%/4.6%] bg-[#070707] p-[2.6%]">
           <div className="relative h-full w-full overflow-hidden rounded-[8.5%/3.9%] bg-black [container-type:inline-size]">
-            <img src={src} alt={alt} loading="lazy" className="h-full w-full object-cover object-top" />
+            {children ?? <img src={src} alt={alt} loading="lazy" className="h-full w-full object-cover object-top" />}
             {/* Android status bar over the screen's own top bar */}
             <div className="absolute inset-x-0 top-0 flex h-[6.4%] items-center justify-between bg-[#0d0d12] px-[7%] text-[6cqw] font-medium text-white">
               <span>{time}</span>
