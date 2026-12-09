@@ -1,34 +1,16 @@
 import { useEffect, useRef, useState } from "react"
 import gsap from "gsap"
+import { asset } from "@/lib/site"
 import { LuMic, LuMicOff, LuPhone, LuPhoneOff, LuVideo, LuVideoOff } from "react-icons/lu"
 
 type Phase = "ringing" | "connecting" | "active" | "ended"
 
-/** A tiny live picture: chunky pixels that refresh twice a second, like mesh video. */
-function MeshVideo() {
-  const ref = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    const c = ref.current!, ctx = c.getContext("2d")!
-    const W = 24, H = 32
-    c.width = W; c.height = H
-    let t = 0
-    const draw = () => {
-      t += 0.5
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-        // A soft head-and-shoulders silhouette that sways a little.
-        const cx = W / 2 + Math.sin(t) * 1.2, head = Math.hypot((x - cx) / 5, (y - 11) / 6) < 1
-        const body = y > 18 && Math.abs(x - cx) < 9 - (32 - y) * 0.15
-        const n = Math.random() * 14
-        const v = head ? 150 + n : body ? 85 + n : 28 + y * 1.2 + n
-        ctx.fillStyle = `rgb(${v * 0.92},${v * 0.9},${v})`
-        ctx.fillRect(x, y, 1, 1)
-      }
-    }
-    draw()
-    const id = setInterval(draw, 500)
-    return () => clearInterval(id)
-  }, [])
-  return <canvas ref={ref} className="absolute inset-0 h-full w-full [image-rendering:pixelated]" />
+/** Zoya's camera: real footage from the crowd, crisp and smooth. */
+function LiveVideo({ className = "", mirror = false }: { className?: string; mirror?: boolean }) {
+  return (
+    <video src={asset("zoya-cam.mp4")} autoPlay muted loop playsInline preload="auto"
+      className={`h-full w-full object-cover ${mirror ? "-scale-x-100" : ""} ${className}`} />
+  )
 }
 
 export function CallDemo() {
@@ -68,13 +50,12 @@ export function CallDemo() {
     <div ref={card} className="reveal card relative flex min-h-[460px] flex-col items-center justify-center overflow-hidden rounded-[28px] p-8 lg:col-span-2">
       {phase === "active" && video ? (
         <>
-          <MeshVideo />
-          <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-transparent to-black/70" />
-          <div className="swap absolute right-4 top-4 h-24 w-16 overflow-hidden rounded-xl border border-white/20 bg-gradient-to-b from-[#3a3a3c] to-[#1c1c1e]">
-            <div className="absolute bottom-1 left-1/2 h-9 w-12 -translate-x-1/2 rounded-t-full bg-white/15" />
-            <div className="absolute left-1/2 top-5 h-6 w-6 -translate-x-1/2 rounded-full bg-white/20" />
+          <div className="absolute inset-0"><LiveVideo /></div>
+          <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/10 to-black/85" />
+          <div className="swap absolute right-4 top-4 h-28 w-20 overflow-hidden rounded-2xl border border-white/25 shadow-xl">
+            <LiveVideo mirror className="object-[30%_50%] brightness-75" />
           </div>
-          <span className="swap absolute left-4 top-4 rounded-full bg-black/50 px-2.5 py-1 text-[11px] text-white/80 backdrop-blur">Live picture · 2 fps over Bluetooth</span>
+          <span className="swap absolute left-4 top-4 rounded-full bg-black/50 px-2.5 py-1 text-[11px] text-white/80 backdrop-blur"><span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-[#30d158] align-middle" />HD · end-to-end encrypted</span>
         </>
       ) : (
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_40%,rgba(255,255,255,0.07),transparent_60%)]" />
@@ -91,7 +72,7 @@ export function CallDemo() {
           </div>
         )}
         <p className="swap relative mt-6 text-[24px] font-semibold [text-shadow:0_1px_12px_rgba(0,0,0,0.6)]">Zoya</p>
-        <p className="swap relative mt-1 text-[14px] tabular-nums text-white/55">{status}</p>
+        <p className="swap relative mt-1 text-[14px] tabular-nums text-white/70 [text-shadow:0_1px_10px_rgba(0,0,0,0.9)]">{status}</p>
         {phase === "active" && (
           <div ref={bars} className="swap mt-5 flex h-8 items-center gap-[3px]">
             {Array.from({ length: 18 }, (_, i) => <span key={i} className="h-full w-[3px] origin-center scale-y-[0.2] rounded-full bg-white/80" />)}
