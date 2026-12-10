@@ -7,6 +7,7 @@ import CoreLocation
 struct MeshRadarView: View {
     let mesh: MeshConnectivityManager
     var size: CGFloat = 300
+    @Environment(\.scenePhase) private var scenePhase
 
     private struct Blip: Identifiable {
         let id: String
@@ -33,7 +34,7 @@ struct MeshRadarView: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: !mesh.isLive)) { context in
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !mesh.isLive || scenePhase != .active)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             ZStack {
                 rings

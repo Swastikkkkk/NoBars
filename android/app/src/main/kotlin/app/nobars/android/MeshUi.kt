@@ -91,6 +91,16 @@ internal fun MeshRadar(s: MeshState, modifier: Modifier = Modifier) {
     val beat by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "beat")
     val measurer = rememberTextMeasurer()
     val me = s.me
+    // Measure labels once per crew change, not every animation frame.
+    val names = s.connected + s.viaMesh
+    val labels = androidx.compose.runtime.remember(names) {
+        names.associateWith { n ->
+            val via = n in s.viaMesh
+            measurer.measure(initialsOf(n), TextStyle(color = Color.White, fontSize = (if (via) 10 else 12).sp, fontWeight = FontWeight.SemiBold)) to
+                measurer.measure(n.substringBefore(' '), TextStyle(color = Color.White.copy(alpha = 0.75f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold))
+        }
+    }
+    val you = androidx.compose.runtime.remember { measurer.measure("You", TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)) }
     Canvas(modifier.aspectRatio(1f)) {
         val c = center
         val r = size.minDimension / 2
@@ -123,16 +133,14 @@ internal fun MeshRadar(s: MeshState, modifier: Modifier = Modifier) {
             drawCircle(ring.copy(alpha = 0.16f + 0.12f * beat), rad * 1.7f, p)
             drawCircle(Brush.linearGradient(avatarColors(n), Offset(p.x - rad, p.y - rad), Offset(p.x + rad, p.y + rad)), rad, p)
             drawCircle(ring, rad, p, style = DrawStroke(1.5.dp.toPx()))
-            val ini = measurer.measure(initialsOf(n), TextStyle(color = Color.White, fontSize = (if (via) 10 else 12).sp, fontWeight = FontWeight.SemiBold))
+            val (ini, label) = labels[n] ?: return@forEach
             drawText(ini, topLeft = Offset(p.x - ini.size.width / 2f, p.y - ini.size.height / 2f))
-            val label = measurer.measure(n.substringBefore(' '), TextStyle(color = Color.White.copy(alpha = 0.75f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold))
             drawText(label, topLeft = Offset(p.x - label.size.width / 2f, p.y + rad + 4.dp.toPx()))
         }
         // You
         drawCircle(Accent.copy(alpha = if (s.live) 0.18f + 0.18f * beat else 0.1f), 40.dp.toPx(), c)
         drawCircle(Brush.verticalGradient(listOf(Color(0xFF333336), Color(0xFF141416)), c.y - 29.dp.toPx(), c.y + 29.dp.toPx()), 29.dp.toPx(), c)
         drawCircle(Color.White.copy(alpha = 0.18f), 29.dp.toPx(), c, style = DrawStroke(1.dp.toPx()))
-        val you = measurer.measure("You", TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold))
         drawText(you, topLeft = Offset(c.x - you.size.width / 2f, c.y - you.size.height / 2f))
     }
 }

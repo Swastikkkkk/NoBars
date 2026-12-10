@@ -6,6 +6,10 @@ Offline mesh chat, live location, SOS and calls for iPhone and Android. No inter
 - `NoBars.apk`: Android 10+. Open it on the phone to install.
 - `NoBars-unsigned.ipa`: iPhone, iOS 26+. Sideload with Sideloadly, or build with `scripts/install-ios.sh` on a Mac.
 
+**Fixed in 1.5.1**
+- Android: the home radar no longer re-measures labels every frame (smoother, less battery)
+- iPhone: the radar stops animating when the app is in the background or the screen is locked
+
 **New in 1.5**
 - Opus voice: full-band 48 kHz call audio at about half the data of before, iPhone and Android
 - H.264 video over the mesh: frames are 5 to 20 times smaller than before, so the picture is sharper and smoother (240x320, up to 8 fps)
