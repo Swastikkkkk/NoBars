@@ -178,9 +178,13 @@ jobs:
           arch: x86_64
           disable-animations: true
           working-directory: android
+          # Run the tests by hand (not connectedAndroidTest, which uninstalls the app
+          # and deletes the files we need), then pull the encoded files.
           script: |
-            ./gradlew :app:connectedDebugAndroidTest --no-daemon
-            mkdir -p ../android-media && adb pull /sdcard/Android/data/app.nobars.android/files/media/. ../android-media/
+            ./gradlew :app:installDebug :app:installDebugAndroidTest --no-daemon
+            adb shell am instrument -w app.nobars.android.test/androidx.test.runner.AndroidJUnitRunner | tee ../instrument.txt
+            grep -q "^OK (" ../instrument.txt
+            mkdir -p ../android-media && adb pull /sdcard/Android/data/app.nobars.android/files/media/. ../android-media/ && ls -la ../android-media
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -191,7 +195,7 @@ jobs:
         if: failure()
         with:
           name: android-media-test-report
-          path: android/app/build/reports/androidTests
+          path: instrument.txt
 
   # The Mac decodes what Android encoded: proves iPhone <-> Android codecs match.
   media-interop:
