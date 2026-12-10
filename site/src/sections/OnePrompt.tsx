@@ -11,6 +11,8 @@ const SOURCE = "https://swastikkkkk.github.io/NoBars/altstore.json"
 const IOS_PAGE = "https://swastikkkkk.github.io/NoBars/?get=iphone#install"
 const ALTSTORE = `altstore://source?url=${encodeURIComponent(SOURCE)}`
 const SIDESTORE = `sidestore://source?url=${encodeURIComponent(SOURCE)}`
+const ANDROID_PAGE = "https://swastikkkkk.github.io/NoBars/?get=android#install"
+const OBTAINIUM = "obtainium://add/https://github.com/Swastikkkkk/NoBars"
 
 function Steps({ items }: { items: [string, string][] }) {
   return (
@@ -37,7 +39,7 @@ export function OnePrompt() {
     setMobile(ios || android)
     if (ios || new URLSearchParams(location.search).get("get") === "iphone") setPlat("iphone")
     const opts = { type: "svg" as const, margin: 0, color: { dark: "#000000", light: "#ffffff" }, errorCorrectionLevel: "M" as const }
-    QRCode.toString(APK_URL, opts).then(setQr)
+    QRCode.toString(ANDROID_PAGE, opts).then(setQr)
     QRCode.toString(IOS_PAGE, opts).then(setIosQr)
   }, [])
 
@@ -67,15 +69,20 @@ export function OnePrompt() {
           <div className="grid items-center gap-10 md:grid-cols-[1fr_auto]">
             <div>
               <h3 className="text-[26px] font-semibold tracking-[-0.03em]">Android 10 or newer</h3>
-              <a href={APK_URL} className="mt-6 inline-flex items-center gap-2.5 rounded-full bg-white px-6 py-3.5 text-[15px] font-semibold text-black transition-colors hover:bg-white/90">
-                <LuDownload className="h-5 w-5" /> Download NoBars.apk
-              </a>
-              <span className="mt-2 block text-[13px] text-white/40 sm:ml-3 sm:mt-0 sm:inline">5 MB · free</span>
-              <Steps items={[
+              <p className="mt-2 text-[15px] text-white/55">One tap to download. Or add it to Obtainium and it updates itself on every release.</p>
+              <div className="mt-6 flex flex-wrap items-center gap-3">
+                <a href={APK_URL} className="inline-flex items-center gap-2.5 rounded-full bg-white px-6 py-3.5 text-[15px] font-semibold text-black transition-colors hover:bg-white/90">
+                  <LuDownload className="h-5 w-5" /> Download NoBars.apk
+                </a>
+                <a href={OBTAINIUM} className="inline-flex items-center gap-2 rounded-full border border-white/15 px-5 py-3.5 text-[15px] font-medium text-white/90 transition-colors hover:bg-white/5">Add to Obtainium</a>
+              </div>
+              <span className="mt-2 block text-[13px] text-white/40">5 MB · free · Obtainium is a free app at obtainium.imranr.dev</span>
+              <Steps items={([
+                ["Scan the code with your Android camera", "Or open this page on your phone, then tap Download."],
                 ["Open the downloaded file", "From the notification or your Downloads."],
                 ["Allow installs from your browser", "Android asks once. Tap Settings, turn on Allow, go back."],
                 ["Tap Install, then Open", "If Play Protect warns, tap More details → Install anyway. It's not on the Play Store yet."],
-              ]} />
+              ] as [string, string][]).filter(([t]) => !(mobile && t.startsWith("Scan")))} />
             </div>
             {!mobile && qr && (
               <div className="flex flex-col items-center">
@@ -96,11 +103,11 @@ export function OnePrompt() {
                   <a href={ALTSTORE} className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-[15px] font-semibold text-black transition-colors hover:bg-white/90"><FaApple className="h-4 w-4" /> Add to AltStore</a>
                   <a href={SIDESTORE} className="inline-flex items-center gap-2 rounded-full border border-white/15 px-5 py-3 text-[15px] font-medium text-white/90 transition-colors hover:bg-white/5">Add to SideStore</a>
                 </div>
-                <Steps items={[
+                <Steps items={([
                   ["Scan the code with your iPhone camera", "Or open this page on your iPhone."],
                   ["Tap Add to AltStore (or SideStore)", "Then tap Install on NoBars."],
                   ["First time only: get AltStore", "Free from altstore.io. It needs a computer once, never again after that."],
-                ]} />
+                ] as [string, string][]).filter(([t]) => !(mobile && t.startsWith("Scan")))} />
               </div>
               {!mobile && iosQr && (
                 <div className="flex flex-col items-center">
