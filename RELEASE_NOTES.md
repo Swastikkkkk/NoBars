@@ -6,6 +6,13 @@ Offline mesh chat, live location, SOS and calls for iPhone and Android. No inter
 - `NoBars.apk`: Android 10+. Open it on the phone to install.
 - `NoBars-unsigned.ipa`: iPhone, iOS 26+. Sideload with Sideloadly, or build with `scripts/install-ios.sh` on a Mac.
 
+**New in 1.5**
+- Opus voice: full-band 48 kHz call audio at about half the data of before, iPhone and Android
+- H.264 video over the mesh: frames are 5 to 20 times smaller than before, so the picture is sharper and smoother (240x320, up to 8 fps)
+- Phones agree on codecs at the start of each call and fall back to the old formats with older versions
+- A lost video frame no longer freezes the picture: the phone asks for a fresh keyframe
+- Codecs are tested both ways in CI: Android (emulator) decodes iPhone media, and the Mac decodes Android media
+
 **New in 1.4**
 - Sharper video over Bluetooth: quality steps up automatically to 320 px at 4 fps when the link has room, and back down when it's busy
 - Voice always goes first: calls get their own priority lane on every Bluetooth link, so video never makes audio stutter

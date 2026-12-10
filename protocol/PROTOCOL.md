@@ -84,6 +84,11 @@ Rings time out after 45 s. A mesh call ends when no `voice` arrives for 15 s; th
 
 `video` packets carry one JPEG frame in `audio` (at most 6000 bytes, about 160 px wide, about 2 frames a second), with `to` and `seq` set like `voice`. They work between any two phones and across hops. Receivers show the newest frame, drop older `seq`s, clear the picture after 2.5 s without frames, and turn their own camera on when the first frame arrives (unless the camera isn't allowed). An incoming frame also counts as the line being alive. Relays send video only when a Bluetooth link's queue is almost empty, so voice always goes first.
 
+Codecs (1.5+). When a call connects each phone sends a `call` signal `caps opus h264` listing what it can decode. A phone sends Opus/H.264 only if the other listed it, else the original formats. Receivers tell formats apart by the payload itself:
+
+- Voice: exactly 1280 bytes is 8 kHz mu-law. A payload starting `4F 01 n` is `n` Opus frames (48 kHz mono, 20 ms each), each as a 2-byte big-endian length then the bytes. One packet carries 160 ms.
+- Video: starting `FF D8` is JPEG. Starting `00 00 01` or `00 00 00 01` is H.264 baseline, Annex B, 240x320, SPS/PPS before every keyframe, one frame per packet. On a `seq` gap a receiver waits for the next keyframe and sends the `call` signal `kf` to ask for one now.
+
 Direct calls (iPhone to iPhone) open one `MCSession` byte stream per direction: `nobars-voice` carries length-prefixed 48 kHz Float32 PCM frames, `nobars-video` carries length-prefixed JPEG frames. Streams are only accepted from the buddy on the call.
 
 ## Bluetooth LE
