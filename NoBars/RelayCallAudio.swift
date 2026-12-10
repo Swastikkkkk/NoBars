@@ -4,15 +4,16 @@ import os
 
 /// Audio for calls that hop through other phones.
 ///
-/// Direct calls stream 48 kHz float PCM, which is far too much to relay. Here
-/// the mic is downsampled to 8 kHz and mu-law encoded (G.711, 8 KB/s), cut into
-/// 160 ms chunks, and each chunk travels the mesh as a signed, sealed `.voice`
-/// packet. The far end plays chunks in order and skips late ones.
+/// The mic runs at 48 kHz and is cut into 160 ms chunks; each chunk travels the
+/// mesh as a signed, sealed `.voice` packet. When both phones support it the
+/// chunk is Opus (full-band, ~500 bytes); otherwise it is downsampled to 8 kHz
+/// mu-law (1280 bytes) for older phones. Playback handles either, in order,
+/// skipping late chunks.
 nonisolated final class RelayCallAudio: @unchecked Sendable {
 
-    static let sampleRate = 8_000.0
+    static let sampleRate = 48_000.0
     /// 160 ms per packet: few enough packets for the mesh, short enough to feel live.
-    static let chunkSamples = 1_280
+    static let chunkSamples = 7_680
 
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
@@ -27,6 +28,15 @@ nonisolated final class RelayCallAudio: @unchecked Sendable {
     private var muted = false
     private let playbackGain: Float = 2.0
     private var observers: [NSObjectProtocol] = []
+    private let opusEncoder = OpusVoiceEncoder()
+    private let opusDecoder = OpusVoiceDecoder()
+    private var opusOn = false
+    /// Both phones support Opus: send it. Otherwise send 8 kHz mu-law.
+    var useOpus: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return opusOn }
+        set { lock.lock(); opusOn = newValue && opusEncoder != nil; lock.unlock() }
+    }
+    static var canOpus: Bool { OpusVoiceEncoder() != nil && OpusVoiceDecoder() != nil }
 
     init(onChunk: @escaping (Data) -> Void) {
         self.onChunk = onChunk
@@ -94,7 +104,7 @@ nonisolated final class RelayCallAudio: @unchecked Sendable {
     // MARK: Capture
 
     private func capture(_ buffer: AVAudioPCMBuffer) {
-        lock.lock(); let isMuted = muted; lock.unlock()
+        lock.lock(); let isMuted = muted, opus = opusOn; lock.unlock()
         guard let converter else { return }
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * netFormat.sampleRate / buffer.format.sampleRate) + 256
         guard let out = AVAudioPCMBuffer(pcmFormat: netFormat, frameCapacity: capacity) else { return }
@@ -109,9 +119,21 @@ nonisolated final class RelayCallAudio: @unchecked Sendable {
         // Keep sending silence while muted so the other side's playback stays in step.
         pending.append(contentsOf: isMuted ? [Float](repeating: 0, count: samples.count) : Array(samples))
         while pending.count >= Self.chunkSamples {
-            let chunk = pending.prefix(Self.chunkSamples)
+            let chunk = Array(pending.prefix(Self.chunkSamples))
             pending.removeFirst(Self.chunkSamples)
-            onChunk(Data(chunk.map { MuLaw.encode($0) }))
+            if opus, let enc = opusEncoder {
+                let frames = enc.encode(chunk)
+                if !frames.isEmpty { onChunk(MeshAudioPayload.pack(frames)) }
+            } else {
+                // 48 kHz -> 8 kHz (average of 6), then G.711 mu-law.
+                var out = Data(count: chunk.count / 6)
+                for i in 0..<out.count {
+                    var sum: Float = 0
+                    for k in 0..<6 { sum += chunk[i * 6 + k] }
+                    out[i] = MuLaw.encode(sum / 6)
+                }
+                onChunk(out)
+            }
         }
     }
 
@@ -127,11 +149,25 @@ nonisolated final class RelayCallAudio: @unchecked Sendable {
         let starved = queued == 0
         if !late && !backlog { lastPlayedSeq = seq; queued += 1 }
         lock.unlock()
-        guard !late && !backlog,
-              let buffer = AVAudioPCMBuffer(pcmFormat: netFormat, frameCapacity: AVAudioFrameCount(data.count)),
-              let ch = buffer.floatChannelData else { return }
-        buffer.frameLength = AVAudioFrameCount(data.count)
-        for (i, b) in data.enumerated() { ch[0][i] = max(-1, min(1, MuLaw.decode(b) * playbackGain)) }
+        guard !late && !backlog else { return }
+        var samples: [Float]
+        if MeshAudioPayload.isOpus(data) {
+            guard let frames = MeshAudioPayload.unpack(data), let dec = opusDecoder else { undo(); return }
+            samples = dec.decode(frames)
+        } else {
+            // 8 kHz mu-law -> 48 kHz (linear interpolation).
+            let low = data.map { MuLaw.decode($0) * playbackGain }
+            samples = [Float](repeating: 0, count: low.count * 6)
+            for i in 0..<low.count {
+                let a = low[i], b = i + 1 < low.count ? low[i + 1] : a
+                for k in 0..<6 { samples[i * 6 + k] = a + (b - a) * Float(k) / 6 }
+            }
+        }
+        guard !samples.isEmpty,
+              let buffer = AVAudioPCMBuffer(pcmFormat: netFormat, frameCapacity: AVAudioFrameCount(samples.count)),
+              let ch = buffer.floatChannelData else { undo(); return }
+        buffer.frameLength = AVAudioFrameCount(samples.count)
+        for i in 0..<samples.count { ch[0][i] = max(-1, min(1, samples[i])) }
         if !engine.isRunning { try? engine.start() }
         if starved && player.isPlaying { player.pause() }
         player.scheduleBuffer(buffer) { [weak self] in
@@ -141,6 +177,8 @@ nonisolated final class RelayCallAudio: @unchecked Sendable {
         lock.lock(); let depth = queued; lock.unlock()
         if !player.isPlaying && depth >= 2 { player.play() }
     }
+
+    private func undo() { lock.lock(); queued -= 1; lock.unlock() }
 }
 
 /// G.711 mu-law, 8 bits per sample.

@@ -12,14 +12,17 @@ import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
 import android.os.Build
+import app.nobars.core.MeshAudioPayload
 import app.nobars.core.MuLaw
+import app.nobars.core.Resample
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /**
- * Audio for mesh calls, matching iOS `RelayCallAudio`: the mic is captured at
- * 8 kHz, mu-law encoded and cut into 160 ms chunks; received chunks are played
- * in order, late ones skipped, with two chunks of buffer to absorb jitter.
+ * Audio for mesh calls, matching iOS `RelayCallAudio`: the mic runs at 48 kHz
+ * in 160 ms chunks, sent as Opus when both phones support it, otherwise as
+ * 8 kHz mu-law. Received chunks of either kind play in order, late ones
+ * skipped, with two chunks of buffer to absorb jitter.
  */
 class CallAudio(context: Context, private val onChunk: (ByteArray) -> Unit) {
 
@@ -31,6 +34,10 @@ class CallAudio(context: Context, private val onChunk: (ByteArray) -> Unit) {
     private var micThread: Thread? = null
     private var playThread: Thread? = null
     private val playQueue = LinkedBlockingQueue<ShortArray>()
+    private val decodeQueue = LinkedBlockingQueue<ByteArray>()
+    private var decodeThread: Thread? = null
+    /** Both phones support Opus: send it. Otherwise 8 kHz mu-law. */
+    @Volatile var useOpus = false
     private val lock = Any()
     private var lastSeq = -1
     @Volatile private var running = false
@@ -39,8 +46,8 @@ class CallAudio(context: Context, private val onChunk: (ByteArray) -> Unit) {
     /** False if the mic or speaker couldn't be opened. */
     @SuppressLint("MissingPermission")
     fun start(speaker: Boolean): Boolean {
-        val rate = MuLaw.SAMPLE_RATE
-        val chunkBytes = MuLaw.CHUNK_SAMPLES * 2
+        val rate = RATE
+        val chunkBytes = MeshAudioPayload.PACKET_SAMPLES * 2
         val minRec = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val rec = runCatching {
             AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate, AudioFormat.CHANNEL_IN_MONO,
@@ -73,14 +80,16 @@ class CallAudio(context: Context, private val onChunk: (ByteArray) -> Unit) {
         runCatching { rec.startRecording() }.onFailure { stop(); return false }
         micThread = Thread({ captureLoop(rec) }, "NoBarsCallMic").apply { start() }
         playThread = Thread({ playLoop(out) }, "NoBarsCallPlay").apply { start() }
+        decodeThread = Thread({ decodeLoop() }, "NoBarsCallDecode").apply { start() }
         return true
     }
 
     fun stop() {
         running = false
         runCatching { record?.stop() } // unblocks the mic thread's read
-        micThread?.join(300); playThread?.join(300)
-        micThread = null; playThread = null
+        micThread?.join(300); playThread?.join(300); decodeThread?.join(300)
+        micThread = null; playThread = null; decodeThread = null
+        decodeQueue.clear()
         runCatching { record?.stop() }; record?.release(); record = null
         runCatching { track?.stop() }; track?.release(); track = null
         aec?.release(); aec = null
@@ -117,16 +126,34 @@ class CallAudio(context: Context, private val onChunk: (ByteArray) -> Unit) {
             if (late) return
             lastSeq = seq
             // Falling behind (a burst after a stall): drop the oldest so delay never builds up.
-            while (playQueue.size >= 4) playQueue.poll()
+            while (playQueue.size + decodeQueue.size >= 4) { if (decodeQueue.poll() == null) playQueue.poll() }
         }
-        playQueue.offer(ShortArray(data.size) { i ->
-            ((MuLaw.decode(data[i]) * GAIN).coerceIn(-1f, 1f) * 32_767).toInt().toShort()
-        })
+        decodeQueue.offer(data)
+    }
+
+    private fun decodeLoop() {
+        val opus = runCatching { OpusDecoder() }.getOrNull()
+        try {
+            while (running) {
+                val data = decodeQueue.poll(250, TimeUnit.MILLISECONDS) ?: continue
+                val pcm: ShortArray? = if (MeshAudioPayload.isOpus(data)) {
+                    MeshAudioPayload.unpack(data)?.let { frames -> opus?.decode(frames) }?.let { s ->
+                        ShortArray(s.size) { (s[it] * GAIN).toInt().coerceIn(-32_768, 32_767).toShort() }
+                    }
+                } else {
+                    val low = FloatArray(data.size) { MuLaw.decode(data[it]) * GAIN }
+                    val hi = Resample.up6(low)
+                    ShortArray(hi.size) { (hi[it].coerceIn(-1f, 1f) * 32_767).toInt().toShort() }
+                }
+                if (pcm != null && pcm.isNotEmpty()) playQueue.offer(pcm)
+            }
+        } finally { opus?.release() }
     }
 
     private fun captureLoop(rec: AudioRecord) {
-        val n = MuLaw.CHUNK_SAMPLES
+        val n = MeshAudioPayload.PACKET_SAMPLES
         val buf = ShortArray(n)
+        val opus = runCatching { OpusEncoder() }.getOrNull()
         while (running) {
             var filled = 0
             while (filled < n && running) {
@@ -136,8 +163,16 @@ class CallAudio(context: Context, private val onChunk: (ByteArray) -> Unit) {
             }
             if (!running) return
             val silent = muted // keep sending silence so the far end stays in step
-            onChunk(ByteArray(n) { i -> MuLaw.encode(if (silent) 0f else buf[i] / 32_768f) })
+            if (silent) buf.fill(0)
+            if (useOpus && opus != null) {
+                val frames = runCatching { opus.encode(buf) }.getOrDefault(emptyList())
+                if (frames.isNotEmpty()) onChunk(MeshAudioPayload.pack(frames))
+            } else {
+                val low = Resample.down6(FloatArray(n) { buf[it] / 32_768f })
+                onChunk(ByteArray(low.size) { MuLaw.encode(low[it]) })
+            }
         }
+        opus?.release()
     }
 
     private fun playLoop(out: AudioTrack) {
@@ -153,5 +188,5 @@ class CallAudio(context: Context, private val onChunk: (ByteArray) -> Unit) {
         }
     }
 
-    private companion object { const val GAIN = 2f }
+    private companion object { const val GAIN = 2f; const val RATE = 48_000 }
 }

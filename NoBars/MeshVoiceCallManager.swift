@@ -78,6 +78,17 @@ final class MeshVoiceCallManager {
     @ObservationIgnored private var relaySeq = 0
     @ObservationIgnored private var videoSeq = 0
     @ObservationIgnored private var lastVideoSeq = -1
+    /// Codecs the other phone said it can decode ("opus", "h264").
+    @ObservationIgnored private var peerCaps: Set<String> = []
+    @ObservationIgnored private var h264Decoder = H264Decoder()
+    @ObservationIgnored private var lastKeyframeAsk = Date.distantPast
+    static let localCaps: Set<String> = {
+        var c: Set<String> = []
+        if RelayCallAudio.canOpus { c.insert("opus") }
+        if H264Encoder(width: 240, height: 320, bitRate: 64_000, fps: 4, keyframeInterval: 8) != nil { c.insert("h264") }
+        return c
+    }()
+    var capsSignal: String { (["caps"] + Self.localCaps.sorted()).joined(separator: " ") }
     @ObservationIgnored private var lastVideoHeard = Date.distantPast
     @ObservationIgnored private var lastRelayHeard = Date()
     @ObservationIgnored private var bridge: AudioBridge?
@@ -182,7 +193,20 @@ final class MeshVoiceCallManager {
         connectedAt = Date()
         startRelayAudio()
         if wantsVideo { startVideo() }
+        sendSignal?(capsSignal, name)
     }
+
+    /// The other phone listed the codecs it can decode: use the best both share.
+    func setPeerCaps(_ caps: Set<String>) {
+        peerCaps = caps
+        relayAudio?.useOpus = caps.contains("opus") && Self.localCaps.contains("opus")
+        if caps.contains("h264") && Self.localCaps.contains("h264") { videoBridge?.enableH264() }
+        else { videoBridge?.meshH264 = nil }
+        callLog.info("call codecs: \(caps.sorted().joined(separator: ","), privacy: .public)")
+    }
+
+    /// They lost a video frame: send a fresh keyframe so their picture recovers.
+    func peerWantsKeyframe() { videoBridge?.meshH264?.requestKeyframe() }
 
     /// The direct Wi-Fi link dropped mid-call: keep talking over the mesh.
     func switchToRelay() {
@@ -196,6 +220,7 @@ final class MeshVoiceCallManager {
         localFrame = nil
         startRelayAudio()
         if hadVideo { startVideo() }
+        if let name = activePeer { sendSignal?(capsSignal, name) }
         onNotice?("Wi-Fi link lost. Call continues over the mesh.")
     }
 
@@ -212,6 +237,7 @@ final class MeshVoiceCallManager {
             }
         }
         relayAudio = audio
+        audio.useOpus = peerCaps.contains("opus") && Self.localCaps.contains("opus")
         audio.setMuted(isMuted)
         audio.start(speaker: isSpeakerOn)
         startWatchdog()
@@ -236,17 +262,32 @@ final class MeshVoiceCallManager {
     }
 
     /// Sets mesh video quality (0 = 160 px at 2 fps ... 2 = 320 px at 4 fps).
-    func setMeshVideoTier(_ tier: Int) { videoBridge?.meshTier = tier }
+    func setMeshVideoTier(_ tier: Int) { videoBridge?.meshTier = tier; videoBridge?.applyTier() }
 
     /// A video frame that came through the mesh (any phone, any link).
-    func showRelayFrame(_ jpeg: Data, seq: Int) {
+    func showRelayFrame(_ data: Data, seq: Int) {
         guard mode == .relay else { return }
         if seq <= lastVideoSeq && lastVideoSeq - seq < 10_000 { return }
+        let gap = lastVideoSeq >= 0 && seq != lastVideoSeq + 1
         lastVideoSeq = seq
         lastVideoHeard = Date()
         lastRelayHeard = Date()
-        guard let src = CGImageSourceCreateWithData(jpeg as CFData, nil),
-              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return }
+        let img: CGImage
+        if MeshVideoPayload.isH264(data) {
+            // A missing frame breaks the picture until the next keyframe: ask for one now.
+            if gap && !H264Decoder.nalUnits(data).contains(where: { ($0.first ?? 0) & 0x1F == 5 }) { h264Decoder.resync() }
+            guard let decoded = h264Decoder.decode(data) else {
+                if !h264Decoder.synced, Date().timeIntervalSince(lastKeyframeAsk) > 1, let name = activePeer {
+                    lastKeyframeAsk = Date(); sendSignal?("kf", name)
+                }
+                return
+            }
+            img = decoded
+        } else {
+            guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+                  let jpg = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return }
+            img = jpg
+        }
         remoteFrame = img
         // They turned their camera on: answer with ours, like FaceTime.
         if !isVideoOn { startVideo() }
@@ -360,6 +401,8 @@ final class MeshVoiceCallManager {
         isVideoOn = false
         videoSeq = 0
         lastVideoSeq = -1
+        peerCaps = []
+        h264Decoder = H264Decoder()
         remoteFrame = nil
         localFrame = nil
         activePeer = nil
@@ -774,6 +817,23 @@ nonisolated final class VideoBridge: NSObject, AVCaptureVideoDataOutputSampleBuf
     nonisolated(unsafe) var meshTier = 0
     /// (every Nth camera frame at 30 fps, width px, JPEG quality, max bytes)
     static let meshTiers: [(Int, CGFloat, Double, Int)] = [(15, 160, 0.30, 6_000), (10, 240, 0.38, 10_000), (8, 320, 0.45, 16_000)]
+    /// H.264 levels: (every Nth camera frame at 30 fps, bits per second). 240x320.
+    static let h264Tiers: [(Int, Int)] = [(8, 48_000), (5, 96_000), (4, 160_000)]
+    /// Set when both phones do H.264: frames go through this encoder instead of JPEG.
+    nonisolated(unsafe) var meshH264: H264Encoder?
+
+    func enableH264() {
+        guard meshH264 == nil, let enc = H264Encoder(width: 240, height: 320, bitRate: Self.h264Tiers[0].1, fps: 4, keyframeInterval: 8) else { return }
+        enc.onFrame = { [weak self] data, _ in self?.meshSend?(data) }
+        applyTier(to: enc)
+        meshH264 = enc
+    }
+
+    func applyTier(to enc: H264Encoder? = nil) {
+        guard let enc = enc ?? meshH264 else { return }
+        let t = Self.h264Tiers[max(0, min(2, meshTier))]
+        enc.setBitRate(t.1); enc.setFrameRate(Int32(30 / t.0))
+    }
 
     init(peerID: MCPeerID?,
          session: MCSession?,
@@ -888,7 +948,9 @@ nonisolated final class VideoBridge: NSObject, AVCaptureVideoDataOutputSampleBuf
         frameCounter &+= 1
         let mesh = meshSend
         let tier = Self.meshTiers[max(0, min(2, meshTier))]
-        if frameCounter % (mesh == nil ? 3 : tier.0) != 0 { return } // ~10 fps direct, 2 to 4 fps over the mesh
+        let h264 = mesh != nil ? meshH264 : nil
+        let every = mesh == nil ? 3 : (h264 != nil ? Self.h264Tiers[max(0, min(2, meshTier))].0 : tier.0)
+        if frameCounter % every != 0 { return } // ~10 fps direct; 2 to 8 fps over the mesh
 
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
@@ -909,6 +971,21 @@ nonisolated final class VideoBridge: NSObject, AVCaptureVideoDataOutputSampleBuf
 
         if let cg = ciContext.createCGImage(small, from: small.extent) {
             onLocalFrame(cg)
+        }
+
+        if let h264, let pool = h264.pixelBufferPool {
+            // Fill 240x320, centre-cropped, then hand it to the hardware encoder.
+            var pb: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pb)
+            guard let pb else { return }
+            let s = max(240 / oriented.extent.width, 320 / oriented.extent.height)
+            let scaled = oriented.transformed(by: CGAffineTransform(scaleX: s, y: s))
+            let x = (scaled.extent.width - 240) / 2 + scaled.extent.minX, y = (scaled.extent.height - 320) / 2 + scaled.extent.minY
+            let framed = scaled.cropped(to: CGRect(x: x, y: y, width: 240, height: 320))
+                .transformed(by: CGAffineTransform(translationX: -x, y: -y))
+            ciContext.render(framed, to: pb)
+            h264.encode(pb)
+            return
         }
 
         let options: [CIImageRepresentationOption: Any] = [

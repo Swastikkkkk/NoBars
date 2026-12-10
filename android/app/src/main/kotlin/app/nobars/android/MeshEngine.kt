@@ -101,6 +101,12 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
     private val notifier = Notifier(context)
     private val ringer = Ringer(context)
     private var callAudio: CallAudio? = null
+    /** Codecs the other phone said it can decode ("opus", "h264"). */
+    private var peerCaps: Set<String> = emptySet()
+    private var h264Decoder = H264Decoder()
+    private var lastKeyframeAsk = 0L
+    private val videoDecoder = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val localCaps: Set<String> by lazy { CallCodecs.caps().split(" ").filter { it.isNotBlank() }.toSet() }
     private var callVideo: CallVideo? = null
     private var videoSeq = 0
     private var lastVideoSeq = -1
@@ -430,6 +436,7 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
             }
             callVideo = v
             v.start()
+            v.useH264("h264" in peerCaps && "h264" in localCaps)
             update { it.copy(call = it.call.copy(videoOn = true)) }
         } else {
             callVideo?.stop(); callVideo = null
@@ -494,6 +501,8 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
         MeshService.setCameraActive(context, false)
         _frames.value = CallFrames()
         videoSeq = 0; lastVideoSeq = -1
+        peerCaps = emptySet()
+        val old = h264Decoder; h264Decoder = H264Decoder(); videoDecoder.execute { old.release() }
         ble.setFastMode(false)
         update { it.copy(call = CallState()) }
         MeshService.setCallActive(context, false)
@@ -519,6 +528,7 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
             return endCall(notice = "Couldn't open the microphone")
         }
         audio.muted = c.muted
+        audio.useOpus = "opus" in peerCaps && "opus" in localCaps
         callAudio = audio
         callSeq = 0
         lastVoiceHeard = System.currentTimeMillis()
@@ -526,6 +536,7 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
         update { it.copy(call = it.call.copy(phase = CallPhase.ACTIVE, connectedAt = System.currentTimeMillis())) }
         note("On a call with $peer")
         if (c.video) setVideo(true)
+        sendCallSignal((listOf("caps") + localCaps.sorted()).joinToString(" "), peer)
         main.postDelayed(object : Runnable {
             override fun run() {
                 if (token != callToken || _state.value.call.phase != CallPhase.ACTIVE) return
@@ -569,14 +580,33 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
             if (c.phase != CallPhase.ACTIVE || c.peer != from) return
             val seq = p.seq ?: return
             if (seq <= lastVideoSeq && lastVideoSeq - seq < 10_000) return
+            val gap = lastVideoSeq >= 0 && seq != lastVideoSeq + 1
             lastVideoSeq = seq
-            val jpeg = p.audio ?: return
-            val bmp = android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return
+            val data = p.audio ?: return
             lastVideoHeard = System.currentTimeMillis()
             lastVoiceHeard = lastVideoHeard
-            _frames.value = _frames.value.copy(remote = bmp)
             // They turned their camera on: answer with ours, like FaceTime.
             if (callVideo == null && cameraGranted()) setVideo(true)
+            val token = callToken
+            if (app.nobars.core.MeshVideoPayload.isH264(data)) {
+                val dec = h264Decoder
+                videoDecoder.execute {
+                    // A missing frame breaks the picture until the next keyframe.
+                    if (gap && !app.nobars.core.MeshVideoPayload.isKeyframe(data)) dec.resync()
+                    val bmp = runCatching { dec.decode(data) }.getOrNull()
+                    val synced = dec.synced
+                    main.post {
+                        if (token != callToken) return@post
+                        if (bmp != null) _frames.value = _frames.value.copy(remote = bmp)
+                        else if (!synced && System.currentTimeMillis() - lastKeyframeAsk > 1_000) {
+                            lastKeyframeAsk = System.currentTimeMillis(); sendCallSignal("kf", from)
+                        }
+                    }
+                }
+            } else {
+                val bmp = android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size) ?: return
+                _frames.value = _frames.value.copy(remote = bmp)
+            }
             return
         }
         if (p.kind == MeshPacket.Kind.VOICE) {
@@ -611,7 +641,17 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
             }
             "busy" -> if (c.peer == from && c.phase == CallPhase.OUTGOING) endCall(false, "$from is on another call")
             "end" -> if (c.peer == from) endCall(false, if (c.phase == CallPhase.INCOMING) "Missed call from $from" else "$from ended the call")
+            "kf" -> if (c.peer == from) callVideo?.requestKeyframe()
+            else -> if (c.peer == from && p.text?.startsWith("caps") == true) setPeerCaps(p.text!!.split(" ").drop(1).toSet())
         }
+    }
+
+    /** The other phone listed the codecs it can decode: use the best both share. */
+    private fun setPeerCaps(caps: Set<String>) {
+        peerCaps = caps
+        callAudio?.useOpus = "opus" in caps && "opus" in localCaps
+        callVideo?.useH264("h264" in caps && "h264" in localCaps)
+        note("Call codecs: ${caps.sorted().joinToString()}")
     }
 
     // MARK: SOS and location

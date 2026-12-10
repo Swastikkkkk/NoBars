@@ -920,6 +920,11 @@ final class MeshConnectivityManager: NSObject {
                 guard voice.activePeer == from else { return }
                 let missed = voice.phase == .incoming
                 voice.endCall(notifyRemote: false, notice: missed ? "Missed call from \(from)" : "\(from) ended the call")
+            case "kf":
+                if voice.activePeer == from { voice.peerWantsKeyframe() }
+            case let text where text.hasPrefix("caps"):
+                guard voice.activePeer == from else { return }
+                voice.setPeerCaps(Set(text.split(separator: " ").dropFirst().map(String.init)))
             default:
                 break
             }

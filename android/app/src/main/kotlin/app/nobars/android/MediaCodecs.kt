@@ -143,8 +143,11 @@ class H264Encoder(val width: Int, val height: Int, bitRate: Int, fps: Int, keyfr
         f.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
         val ok = runCatching { codec.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE) }.isSuccess
         if (!ok) {
-            // Some encoders reject CBR or the profile hints: retry with the basics.
-            f.removeKey(MediaFormat.KEY_BITRATE_MODE); f.removeKey(MediaFormat.KEY_PROFILE); f.removeKey(MediaFormat.KEY_LEVEL)
+            // Some encoders reject CBR, the profile hints or in-band headers: reset and
+            // retry with the basics (keyframes still get SPS/PPS added in drain()).
+            codec.reset()
+            listOf(MediaFormat.KEY_BITRATE_MODE, MediaFormat.KEY_PROFILE, MediaFormat.KEY_LEVEL,
+                MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES).forEach { f.removeKey(it) }
             codec.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         }
         codec.start()
