@@ -7,6 +7,10 @@ import { CopyButton } from "@/components/CopyButton"
 import { CLAUDE_PROMPT, INSTALLERS, INSTALL_DOC, APK_URL, IPA_URL } from "@/lib/site"
 
 type Plat = "android" | "iphone" | "claude"
+const SOURCE = "https://swastikkkkk.github.io/NoBars/altstore.json"
+const IOS_PAGE = "https://swastikkkkk.github.io/NoBars/?get=iphone#install"
+const ALTSTORE = `altstore://source?url=${encodeURIComponent(SOURCE)}`
+const SIDESTORE = `sidestore://source?url=${encodeURIComponent(SOURCE)}`
 
 function Steps({ items }: { items: [string, string][] }) {
   return (
@@ -26,12 +30,15 @@ export function OnePrompt() {
   const [plat, setPlat] = useState<Plat>("android")
   const [mobile, setMobile] = useState(false)
   const [qr, setQr] = useState("")
+  const [iosQr, setIosQr] = useState("")
   useEffect(() => {
     const ua = navigator.userAgent
     const ios = /iPhone|iPad|iPod/.test(ua), android = /Android/.test(ua)
     setMobile(ios || android)
-    if (ios) setPlat("iphone")
-    QRCode.toString(APK_URL, { type: "svg", margin: 0, color: { dark: "#000000", light: "#ffffff" }, errorCorrectionLevel: "M" }).then(setQr)
+    if (ios || new URLSearchParams(location.search).get("get") === "iphone") setPlat("iphone")
+    const opts = { type: "svg" as const, margin: 0, color: { dark: "#000000", light: "#ffffff" }, errorCorrectionLevel: "M" as const }
+    QRCode.toString(APK_URL, opts).then(setQr)
+    QRCode.toString(IOS_PAGE, opts).then(setIosQr)
   }, [])
 
   const tabs: [Plat, React.ReactNode, string][] = [
@@ -81,29 +88,51 @@ export function OnePrompt() {
 
         {plat === "iphone" && (
           <div>
-            <h3 className="text-[26px] font-semibold tracking-[-0.03em]">iPhone, iOS 26 or newer</h3>
-            <p className="mt-2 text-[15px] text-white/55">Until NoBars is on the App Store, you install it from a computer in about 3 minutes.</p>
-            <div className="mt-6 grid gap-4 md:grid-cols-2">
-              <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-6">
-                <div className="flex items-center gap-2 text-[15px] font-semibold"><LuSmartphone className="h-4 w-4" /> Windows or Mac</div>
-                <Steps items={[
-                  ["Install Sideloadly", "Free, from sideloadly.io."],
-                  ["Plug in your iPhone", "Tap Trust on the phone."],
-                  ["Drop in the NoBars file", "Sign in with your Apple ID and press Start."],
-                  ["Trust it once", "Settings → General → VPN & Device Management → your Apple ID → Trust."],
-                ]} />
-                <a href={IPA_URL} className="mt-6 inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-[14px] font-semibold text-black hover:bg-white/90"><LuDownload className="h-4 w-4" /> NoBars for iPhone (.ipa)</a>
-              </div>
-              <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-6">
-                <div className="flex items-center gap-2 text-[15px] font-semibold"><FaApple className="h-4 w-4" /> Mac with Xcode</div>
-                <p className="mt-3 text-[14px] text-white/50">Plug in your iPhone and run one line. It builds and installs NoBars for you.</p>
-                <div className="mt-4 flex items-center gap-2 rounded-xl bg-black/50 p-2 pl-3">
-                  <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[12px] text-white/80">{INSTALLERS[2].cmd}</code>
-                  <CopyButton text={INSTALLERS[2].cmd} />
+            <div className="grid items-center gap-10 md:grid-cols-[1fr_auto]">
+              <div>
+                <h3 className="text-[26px] font-semibold tracking-[-0.03em]">iPhone, iOS 26 or newer</h3>
+                <p className="mt-2 text-[15px] text-white/55">Install from AltStore or SideStore. NoBars then updates and renews itself, no computer needed each week.</p>
+                <div className="mt-6 flex flex-wrap gap-3">
+                  <a href={ALTSTORE} className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-[15px] font-semibold text-black transition-colors hover:bg-white/90"><FaApple className="h-4 w-4" /> Add to AltStore</a>
+                  <a href={SIDESTORE} className="inline-flex items-center gap-2 rounded-full border border-white/15 px-5 py-3 text-[15px] font-medium text-white/90 transition-colors hover:bg-white/5">Add to SideStore</a>
                 </div>
-                <p className="mt-4 flex items-start gap-2 text-[13px] text-white/40"><LuShieldCheck className="mt-0.5 h-4 w-4 shrink-0" /> With a free Apple ID, apps you install yourself need reinstalling every 7 days. Apple's rule, not ours.</p>
+                <Steps items={[
+                  ["Scan the code with your iPhone camera", "Or open this page on your iPhone."],
+                  ["Tap Add to AltStore (or SideStore)", "Then tap Install on NoBars."],
+                  ["First time only: get AltStore", "Free from altstore.io. It needs a computer once, never again after that."],
+                ]} />
               </div>
+              {!mobile && iosQr && (
+                <div className="flex flex-col items-center">
+                  <div className="rounded-2xl bg-white p-4" style={{ width: 188, height: 188 }} dangerouslySetInnerHTML={{ __html: iosQr }} />
+                  <p className="mt-3 text-[13px] text-white/50">Scan with your iPhone</p>
+                </div>
+              )}
             </div>
+            <details className="group mt-8 border-t border-white/[0.07] pt-6">
+              <summary className="cursor-pointer list-none text-[14px] text-white/50 hover:text-white">No AltStore? Install from a computer instead <span className="inline-block transition-transform group-open:rotate-90">›</span></summary>
+              <div className="mt-5 grid gap-4 md:grid-cols-2">
+                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-6">
+                  <div className="flex items-center gap-2 text-[15px] font-semibold"><LuSmartphone className="h-4 w-4" /> Windows or Mac</div>
+                  <Steps items={[
+                    ["Install Sideloadly", "Free, from sideloadly.io."],
+                    ["Plug in your iPhone", "Tap Trust on the phone."],
+                    ["Drop in the NoBars file", "Sign in with your Apple ID and press Start."],
+                    ["Trust it once", "Settings → General → VPN & Device Management → your Apple ID → Trust."],
+                  ]} />
+                  <a href={IPA_URL} className="mt-6 inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-[14px] font-semibold text-black hover:bg-white/90"><LuDownload className="h-4 w-4" /> NoBars for iPhone (.ipa)</a>
+                </div>
+                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-6">
+                  <div className="flex items-center gap-2 text-[15px] font-semibold"><FaApple className="h-4 w-4" /> Mac with Xcode</div>
+                  <p className="mt-3 text-[14px] text-white/50">Plug in your iPhone and run one line. It builds and installs NoBars for you.</p>
+                  <div className="mt-4 flex items-center gap-2 rounded-xl bg-black/50 p-2 pl-3">
+                    <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[12px] text-white/80">{INSTALLERS[2].cmd}</code>
+                    <CopyButton text={INSTALLERS[2].cmd} />
+                  </div>
+                  <p className="mt-4 flex items-start gap-2 text-[13px] text-white/40"><LuShieldCheck className="mt-0.5 h-4 w-4 shrink-0" /> Installed this way with a free Apple ID, apps need reinstalling every 7 days. Apple's rule.</p>
+                </div>
+              </div>
+            </details>
           </div>
         )}
 
