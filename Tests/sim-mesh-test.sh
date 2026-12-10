@@ -56,19 +56,19 @@ launch() { # name group only [send]
   if [ -n "${4:-}" ]; then args+=(-meshTestSend "$4"); fi
   if [ -n "${5:-}" ]; then args+=(-meshTestSOS YES); fi
   local u; u=$(udid $1)
-  t 150 xcrun simctl launch "$u" "$BID" "${args[@]}" && return 0
-  # A wedged simulator on a busy runner: reboot it and try again.
-  echo "launch of $1 timed out, rebooting $1 and retrying"
-  xcrun simctl terminate "$u" "$BID" >/dev/null 2>&1 || true
-  t 120 xcrun simctl shutdown "$u" || true
-  t 120 xcrun simctl boot "$u" || true
-  t 300 xcrun simctl bootstatus "$u" -b >/dev/null || true
-  stream $1 $1
-  t 300 xcrun simctl launch "$u" "$BID" "${args[@]}" && return 0
-  echo "launch of $1 timed out again, last try"
-  sleep 20
-  t 300 xcrun simctl launch "$u" "$BID" "${args[@]}" || echo "launch of $1 FAILED"
+  # On busy runners `simctl launch` can hang even after the app has started,
+  # so don't trust its exit status: check the app is actually running.
+  running() { xcrun simctl spawn "$u" launchctl list 2>/dev/null | grep -q "UIKitApplication:$BID"; }
+  for attempt in 1 2 3; do
+    t 90 xcrun simctl launch "$u" "$BID" "${args[@]}" && return 0
+    sleep 5
+    if running; then echo "launch of $1 hung, but the app is running"; return 0; fi
+    echo "launch of $1 failed (attempt $attempt), retrying"
+    sleep 10
+  done
+  echo "launch of $1 FAILED"
 }
+
 launch Bob   ci Alice "hi from bob"
 launch Alice ci Bob   "hello from alice" sos
 
