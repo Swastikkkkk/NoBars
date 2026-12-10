@@ -15,6 +15,7 @@ android {
         // 1.3.0 -> 10300, so every release installs as an update over the last.
         val ver = rootProject.file("../VERSION").readText().trim()
         versionName = ver
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = ver.split(".").map { it.toIntOrNull() ?: 0 }.let { (a, b, c) -> a * 10000 + b * 100 + c }
     }
 
@@ -64,4 +65,6 @@ dependencies {
     implementation("androidx.camera:camera-core:1.4.1")
     implementation("androidx.camera:camera-camera2:1.4.1")
     implementation("androidx.camera:camera-lifecycle:1.4.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 }

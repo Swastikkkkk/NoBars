@@ -179,3 +179,28 @@ class MuLawTest {
         }
     }
 }
+
+
+class MeshMediaTest {
+    @Test fun opusPayloadPacksAndUnpacks() {
+        val frames = listOf(byteArrayOf(1, 2, 3), ByteArray(300) { 7 }, ByteArray(0))
+        val packed = MeshAudioPayload.pack(frames)
+        assertTrue(MeshAudioPayload.isOpus(packed))
+        assertEquals(frames.map { it.toList() }, MeshAudioPayload.unpack(packed)!!.map { it.toList() })
+        assertTrue(!MeshAudioPayload.isOpus(ByteArray(1_280) { 0x4F }), "1280 bytes is always mu-law")
+    }
+
+    @Test fun annexBSplitsIntoNalUnits() {
+        val f = byteArrayOf(0, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x68, 3, 0, 0, 0, 1, 0x65, 9, 9)
+        val nals = MeshVideoPayload.nalUnits(f)
+        assertEquals(listOf(7, 8, 5), nals.map { MeshVideoPayload.nalType(it) })
+        assertTrue(MeshVideoPayload.isH264(f)); assertTrue(MeshVideoPayload.isKeyframe(f))
+        assertTrue(MeshVideoPayload.isJpeg(byteArrayOf(-1, -40, 0)))
+    }
+
+    @Test fun resampleRoundTripKeepsLevel() {
+        val x = FloatArray(800) { kotlin.math.sin(it / 10f) * 0.5f }
+        val y = Resample.down6(Resample.up6(x))
+        assertTrue(x.indices.drop(2).dropLast(2).all { kotlin.math.abs(x[it] - y[it]) < 0.05f })
+    }
+}
