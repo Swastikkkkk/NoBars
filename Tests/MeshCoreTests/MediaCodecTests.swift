@@ -21,6 +21,19 @@ final class MediaCodecTests: XCTestCase {
 
     private func rms(_ x: [Float]) -> Float { sqrt(x.reduce(0) { $0 + $1 * $1 } / Float(max(1, x.count))) }
 
+    /// Same bytes as Android's RelayEnvelopeTest: proves both phones agree.
+    func testRelayEnvelopeMatchesAndroid() throws {
+        let id = try XCTUnwrap(UUID(uuidString: "00112233-4455-6677-8899-AABBCCDDEEFF"))
+        let env = RelayEnvelope.wrap(sealed: Data([1, 2, 3]), id: id, ttl: 7, traffic: .control)
+        XCTAssertEqual(env.map { String(format: "%02x", $0) }.joined(), "4e4252310007" + "00112233445566778899aabbccddeeff" + "010203")
+        let u = try XCTUnwrap(RelayEnvelope.unwrap(env))
+        XCTAssertEqual(u.id, id); XCTAssertEqual(u.ttl, 7); XCTAssertEqual(u.traffic, 0); XCTAssertEqual(u.sealed, Data([1, 2, 3]))
+        XCTAssertEqual(RelayEnvelope.unwrap(RelayEnvelope.withTTL(env, 3))?.ttl, 3)
+        XCTAssertNil(RelayEnvelope.unwrap(Data([9, 9, 9])))
+        var seen = RelaySeen(cap: 2)
+        XCTAssertTrue(seen.insert(id)); XCTAssertFalse(seen.insert(id))
+    }
+
     func testAudioPayloadPacking() {
         let frames = [Data([1, 2, 3]), Data(repeating: 7, count: 300), Data()]
         let packed = MeshAudioPayload.pack(frames)

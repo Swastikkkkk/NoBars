@@ -26,7 +26,7 @@ export function Features() {
       </div>
       <div className="mt-10 grid gap-3 md:grid-cols-6">
         <Tile icon={<LuMessageCircle className="h-5 w-5" />} title="Chat that hops" className="h-[300px] md:col-span-4"
-          body="Phone to phone, up to ten hops.">
+          body="Any NoBars phone nearby carries it, sealed. Up to ten hops.">
           <IPhone src={asset("shots/chat.webp")} alt="Chat" className="absolute -bottom-[150px] right-10 w-[170px] rotate-[4deg]" />
         </Tile>
         <Tile icon={<LuMapPin className="h-5 w-5" />} title="Live location" className="h-[300px] md:col-span-2"

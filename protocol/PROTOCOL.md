@@ -84,6 +84,8 @@ Rings time out after 45 s. A mesh call ends when no `voice` arrives for 15 s; th
 
 `video` packets carry one JPEG frame in `audio` (at most 6000 bytes, about 160 px wide, about 2 frames a second), with `to` and `seq` set like `voice`. They work between any two phones and across hops. Receivers show the newest frame, drop older `seq`s, clear the picture after 2.5 s without frames, and turn their own camera on when the first frame arrives (unless the camera isn't allowed). An incoming frame also counts as the line being alive. Relays send video only when a Bluetooth link's queue is almost empty, so voice always goes first.
 
+Relaying for other groups (1.6+). Phones link over Bluetooth with NoBars phones from other groups too (up to 4 such links). A packet sent to one of them is wrapped: `NBR1` (4 bytes) | traffic (1: 0 control, 1 voice, 2 video) | ttl (1) | packet id (16, UUID bytes) | the sealed packet. A phone that can't open the sealed packet forwards control traffic only, with ttl - 1, once per id, never voice or video. A phone that can open it handles it like any packet from its group, using the smaller of the two ttls. Links to group members still carry plain sealed packets, so older versions are unaffected.
+
 Codecs (1.5+). When a call connects each phone sends a `call` signal `caps opus h264` listing what it can decode. A phone sends Opus/H.264 only if the other listed it, else the original formats. Receivers tell formats apart by the payload itself:
 
 - Voice: exactly 1280 bytes is 8 kHz mu-law. A payload starting `4F 01 n` is `n` Opus frames (48 kHz mono, 20 ms each), each as a 2-byte big-endian length then the bytes. One packet carries 160 ms.

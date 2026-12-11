@@ -79,6 +79,9 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
         private const val RING_TIMEOUT_MS = 45_000L
         private const val CALL_SILENCE_LIMIT_MS = 15_000L
         private const val DROP_VIDEO_ABOVE = 8
+        /** Links to phones in other groups, and how much of their traffic we queue. */
+        private const val MAX_RELAY_LINKS = 4
+        private const val RELAY_DROP_ABOVE = 32
 
         @Volatile var instance: MeshEngine? = null
         fun get(context: Context) = instance ?: synchronized(this) {
@@ -97,6 +100,9 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
     private val outbox = mutableListOf<Pair<MeshPacket, String>>()
     private val nameByLink = HashMap<String, String>()
     private val unverified = HashSet<String>()
+    /** Links to NoBars phones in other groups: we carry each other's sealed traffic. */
+    private val relayLinks = HashSet<String>()
+    private val relaySeen = app.nobars.core.RelaySeen()
     private val lastHeard = HashMap<String, Long>()
     private val notifier = Notifier(context)
     private val ringer = Ringer(context)
@@ -149,7 +155,7 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
             keys = GroupKeys(g)
             pins = loadPins()
             router = MeshRouter()
-            nameByLink.clear(); unverified.clear()
+            nameByLink.clear(); unverified.clear(); relayLinks.clear()
             update { it.copy(group = g, connected = emptyList(), viaMesh = emptyList(), buddies = emptyMap(), emergencies = emptySet()) }
             loadChat()
             ble.restart()
@@ -164,7 +170,7 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
             when (i.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, -1)) {
                 android.bluetooth.BluetoothAdapter.STATE_TURNING_OFF, android.bluetooth.BluetoothAdapter.STATE_OFF -> if (ble.isRunning) {
                     ble.stop()
-                    nameByLink.clear(); unverified.clear()
+                    nameByLink.clear(); unverified.clear(); relayLinks.clear()
                     refreshConnected()
                     flash("Bluetooth is off. Turn it on to stay in the mesh")
                 }
@@ -196,7 +202,7 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
         stopSos()
         if (btReceiverOn) { runCatching { context.unregisterReceiver(btReceiver) }; btReceiverOn = false }
         ble.stop()
-        nameByLink.clear(); unverified.clear()
+        nameByLink.clear(); unverified.clear(); relayLinks.clear()
         update { it.copy(live = false, connected = emptyList(), viaMesh = emptyList()) }
     }
 
@@ -210,7 +216,9 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
     override fun info(): ByteArray =
         JSONObject().put("v", 1).put("g", keys.discoveryTag).put("t", token).toString().toByteArray()
 
-    override fun shouldLink(tag: String, token: String) = tag == keys.discoveryTag && token != this.token
+    /** Own group always; other groups too (up to a few links) so the crowd relays for everyone. */
+    override fun shouldLink(tag: String, token: String) =
+        token != this.token && (tag == keys.discoveryTag || relayLinks.size < MAX_RELAY_LINKS)
 
     override fun onLinkUp(link: String) {
         unverified += link
@@ -221,6 +229,7 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
 
     override fun onLinkDown(link: String) {
         unverified -= link
+        relayLinks -= link
         if (nameByLink.remove(link) != null) refreshConnected()
     }
 
@@ -258,6 +267,17 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
         val dropAbove = if (p.kind == MeshPacket.Kind.VIDEO) DROP_VIDEO_ABOVE else BleTransport.DROP_AUDIO_ABOVE
         val priority = p.kind == MeshPacket.Kind.VOICE || p.kind == MeshPacket.Kind.CALL
         nameByLink.keys.filter { it != excluding }.forEach { ble.send(sealed, it, droppable, dropAbove, priority) }
+        // Phones in other groups carry it too (sealed, control traffic only).
+        if (!droppable && relayLinks.isNotEmpty()) {
+            relaySeen.insert(p.id)
+            val env = app.nobars.core.RelayEnvelope.wrap(sealed, p.id, p.ttl, app.nobars.core.RelayEnvelope.CONTROL)
+            relayLinks.filter { it != excluding }.forEach { ble.send(env, it, droppable = true, dropAbove = RELAY_DROP_ABOVE) }
+        }
+    }
+
+    /** Passes on a sealed packet from another group without reading it. */
+    private fun relayEnvelope(env: ByteArray, excluding: String) {
+        (nameByLink.keys + relayLinks).filter { it != excluding }.forEach { ble.send(env, it, droppable = true, dropAbove = RELAY_DROP_ABOVE) }
     }
 
     /** Call traffic goes straight to the addressee when they're a neighbour, otherwise it floods. */
@@ -286,9 +306,14 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
     // MARK: Receiving
 
     private fun handleData(data: ByteArray, link: String) {
+        app.nobars.core.RelayEnvelope.unwrap(data)?.let { return handleEnvelope(it, data, link) }
         val p = MeshCrypto.open(data, keys.key) ?: run {
-            note("Dropped unreadable packet (wrong group key)")
-            if (link in unverified) reject(link, "can't prove the group code")
+            if (link in unverified) {
+                // A NoBars phone from another group: keep the link and relay for each other.
+                unverified -= link
+                if (relayLinks.size < MAX_RELAY_LINKS) { relayLinks += link; note("Relaying with a nearby phone from another group") }
+                else ble.disconnect(link)
+            }
             return
         }
         val key = p.senderKey
@@ -321,6 +346,28 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
             return
         }
         if (link !in nameByLink) return
+        deliver(p, link)
+    }
+
+    /** An enveloped packet: ours to read if it's our group, otherwise just pass it on. */
+    private fun handleEnvelope(env: app.nobars.core.RelayEnvelope.Unwrapped, raw: ByteArray, link: String) {
+        if (!relaySeen.insert(env.id)) return
+        val p = MeshCrypto.open(env.sealed, keys.key)
+        if (p == null) {
+            if (env.traffic == app.nobars.core.RelayEnvelope.CONTROL && env.ttl > 1) relayEnvelope(app.nobars.core.RelayEnvelope.withTtl(raw, env.ttl - 1), link)
+            return
+        }
+        val key = p.senderKey ?: return
+        if (!MeshCrypto.verify(p) || p.kind == MeshPacket.Kind.HELLO) return
+        val nowApple = System.currentTimeMillis() / 1000.0 - APPLE_EPOCH_OFFSET
+        if (p.kind != MeshPacket.Kind.MESSAGE && kotlin.math.abs(nowApple - p.timestamp) > MeshCrypto.MAX_POSITION_AGE) return
+        if (p.senderName == _state.value.name) return
+        when (pins.check(p.senderName, key)) {
+            KeyPins.Result.NEW -> savePins()
+            KeyPins.Result.MATCH -> Unit
+            KeyPins.Result.MISMATCH -> return
+        }
+        p.ttl = minOf(p.ttl, env.ttl)
         deliver(p, link)
     }
 

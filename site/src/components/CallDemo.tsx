@@ -55,7 +55,7 @@ export function CallDemo() {
           <div className="swap absolute right-4 top-4 h-28 w-20 overflow-hidden rounded-2xl border border-white/25 shadow-xl">
             <LiveVideo mirror className="object-[30%_50%] brightness-75" />
           </div>
-          <span className="swap absolute left-4 top-4 rounded-full bg-black/50 px-2.5 py-1 text-[11px] text-white/80 backdrop-blur"><span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-[#30d158] align-middle" />HD · end-to-end encrypted</span>
+          <span className="swap absolute left-4 top-4 rounded-full bg-black/50 px-2.5 py-1 text-[11px] text-white/80 backdrop-blur"><span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-[#30d158] align-middle" />Encrypted · no internet</span>
         </>
       ) : (
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_40%,rgba(255,255,255,0.07),transparent_60%)]" />

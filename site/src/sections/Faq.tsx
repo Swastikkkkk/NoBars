@@ -4,7 +4,8 @@ import { Section } from "@/components/Section"
 const faqs = [
   ["Does it really need no internet?", "Yes. Phones talk directly over Bluetooth and Wi-Fi. No towers, no routers, no servers."],
   ["Does it work on Android?", "Yes. iPhones and Android phones share one mesh, with chat, location, SOS and calls."],
-  ["How far does it reach?", "About 10 to 30 m per phone. Every phone in between extends it, up to 10 hops."],
+  ["How far does it reach?", "About 10 to 30 m per phone. Every NoBars phone in between extends it, even strangers', up to 10 hops."],
+  ["Can strangers read my messages?", "No. Phones outside your group carry your messages sealed. Only phones with your group code can open them. Calls only travel through your own group."],
   ["Is it private?", "Everything is encrypted with your group code and signed by each phone. Nothing touches a server."],
   ["Does it cost anything?", "No. It's free."],
 ]

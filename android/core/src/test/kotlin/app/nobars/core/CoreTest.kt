@@ -204,3 +204,19 @@ class MeshMediaTest {
         assertTrue(x.indices.drop(2).dropLast(2).all { kotlin.math.abs(x[it] - y[it]) < 0.05f })
     }
 }
+
+
+class RelayEnvelopeTest {
+    /** Same bytes as iOS testRelayEnvelopeMatchesAndroid: proves both phones agree. */
+    @Test fun envelopeMatchesIos() {
+        val id = "00112233-4455-6677-8899-AABBCCDDEEFF"
+        val env = RelayEnvelope.wrap(byteArrayOf(1, 2, 3), id, 7, RelayEnvelope.CONTROL)
+        assertEquals("4e4252310007" + "00112233445566778899aabbccddeeff" + "010203", env.joinToString("") { "%02x".format(it) })
+        val u = RelayEnvelope.unwrap(env)!!
+        assertEquals(id, u.id); assertEquals(7, u.ttl); assertEquals(0, u.traffic); assertEquals(listOf<Byte>(1, 2, 3), u.sealed.toList())
+        assertEquals(3, RelayEnvelope.unwrap(RelayEnvelope.withTtl(env, 3))!!.ttl)
+        assertTrue(RelayEnvelope.unwrap(byteArrayOf(9, 9, 9)) == null)
+        val seen = RelaySeen(2)
+        assertTrue(seen.insert(id)); assertTrue(!seen.insert(id))
+    }
+}

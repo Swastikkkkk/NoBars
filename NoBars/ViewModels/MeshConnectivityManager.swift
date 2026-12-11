@@ -97,6 +97,11 @@ final class MeshConnectivityManager: NSObject {
     /// Verified Bluetooth LE links and the buddy on the other end.
     @ObservationIgnored private var bleNameByLink: [UUID: String] = [:]
     @ObservationIgnored private var unverifiedBLE: Set<UUID> = []
+    /// Bluetooth links to NoBars phones in other groups: we carry each other's sealed traffic.
+    @ObservationIgnored private var relayBLE: Set<UUID> = []
+    @ObservationIgnored private var relaySeen = RelaySeen()
+    private static let maxRelayLinks = 4
+    private static let relayDropAbove = 32
     /// Tokens of phones we reach over MultipeerConnectivity, so Bluetooth LE
     /// doesn't open a second, slower link to the same phone.
     @ObservationIgnored private var mcTokenByName: [String: String] = [:]
@@ -154,7 +159,9 @@ final class MeshConnectivityManager: NSObject {
             return (try? JSONSerialization.data(withJSONObject: obj)) ?? Data()
         }
         ble.shouldLink = { [weak self] tag, token in
-            guard let self, tag == self.groupKeys.discoveryTag, token != self.myToken else { return false }
+            guard let self, token != self.myToken else { return false }
+            // Another group: link anyway (a few at most) so the crowd relays for everyone.
+            guard tag == self.groupKeys.discoveryTag else { return self.relayBLE.count < Self.maxRelayLinks }
             // Already linked over MultipeerConnectivity: that link is faster.
             return !self.mcTokenByName.values.contains(token)
         }
@@ -173,6 +180,7 @@ final class MeshConnectivityManager: NSObject {
         ble.onLinkDown = { [weak self] id in
             guard let self else { return }
             self.unverifiedBLE.remove(id)
+            self.relayBLE.remove(id)
             if let name = self.bleNameByLink.removeValue(forKey: id) {
                 self.note("Bluetooth link to \(name) closed")
                 self.refreshConnected()
@@ -425,6 +433,7 @@ final class MeshConnectivityManager: NSObject {
         unverifiedPeers.removeAll()
         bleNameByLink.removeAll()
         unverifiedBLE.removeAll()
+        relayBLE.removeAll()
         mcTokenByName.removeAll()
         emergencyBuddies.removeAll()
         publishWidgetState()
@@ -441,7 +450,7 @@ final class MeshConnectivityManager: NSObject {
         session.delegate = self; advertiser.delegate = self; browser.delegate = self
         voice.attach(session: session)
         connectedPeers.removeAll(); peerIDsByName.removeAll(); unverifiedPeers.removeAll(); mcTokenByName.removeAll()
-        bleNameByLink.removeAll(); unverifiedBLE.removeAll()
+        bleNameByLink.removeAll(); unverifiedBLE.removeAll(); relayBLE.removeAll()
         ble.restart()
         buddyLocations.removeValue(forKey: myName)
         if wasHosting { startHosting() }
@@ -704,6 +713,41 @@ final class MeshConnectivityManager: NSObject {
         for id in bleNameByLink.keys where MeshLink.ble(id) != excluding {
             ble.send(data, to: id, droppable: voiceChunk, dropAbove: dropAbove, priority: packet.kind == .voice || packet.kind == .call)
         }
+        // Phones in other groups carry it too (sealed, control traffic only).
+        if !voiceChunk && !relayBLE.isEmpty {
+            _ = relaySeen.insert(packet.id)
+            let env = RelayEnvelope.wrap(sealed: data, id: packet.id, ttl: packet.ttl, traffic: .control)
+            for id in relayBLE where MeshLink.ble(id) != excluding {
+                ble.send(env, to: id, droppable: true, dropAbove: Self.relayDropAbove)
+            }
+        }
+    }
+
+    /// Passes on a sealed packet from another group without reading it.
+    private func relayEnvelope(_ env: Data, excluding: MeshLink) {
+        for id in Set(bleNameByLink.keys).union(relayBLE) where MeshLink.ble(id) != excluding {
+            ble.send(env, to: id, droppable: true, dropAbove: Self.relayDropAbove)
+        }
+    }
+
+    /// An enveloped packet: ours to read if it's our group, otherwise just pass it on.
+    private func handleEnvelope(_ env: RelayEnvelope.Unwrapped, raw: Data, from link: MeshLink) {
+        guard relaySeen.insert(env.id) else { return }
+        guard var packet = MeshCrypto.open(env.sealed, with: groupKeys.key) else {
+            if env.traffic == RelayEnvelope.Traffic.control.rawValue, env.ttl > 1 {
+                relayEnvelope(RelayEnvelope.withTTL(raw, env.ttl - 1), excluding: link)
+            }
+            return
+        }
+        guard packet.kind != .hello, MeshCrypto.verify(packet), let key = packet.senderKey, packet.senderName != myName else { return }
+        if packet.kind != .message, abs(packet.timestamp.timeIntervalSinceNow) > MeshCrypto.maxPositionAge { return }
+        switch pins.check(name: packet.senderName, key: key) {
+        case .new: savePins()
+        case .match: break
+        case .mismatch: return
+        }
+        packet.ttl = min(packet.ttl, env.ttl)
+        handleIncoming(packet, from: link)
     }
 
     /// Call traffic: straight to the addressee when they're a neighbour (the
@@ -760,7 +804,16 @@ final class MeshConnectivityManager: NSObject {
 
     private func handleIncoming(data: Data, from link: MeshLink) {
         let name = linkLabel(link)
+        if let env = RelayEnvelope.unwrap(data) { handleEnvelope(env, raw: data, from: link); return }
         guard let packet = MeshCrypto.open(data, with: groupKeys.key) else {
+            if case .ble(let id) = link, unverifiedBLE.contains(id) {
+                // A NoBars phone from another group: keep the link and relay for each other.
+                unverifiedBLE.remove(id)
+                if relayBLE.count < Self.maxRelayLinks {
+                    relayBLE.insert(id); note("Relaying with a nearby phone from another group")
+                } else { ble.disconnect(id) }
+                return
+            }
             note("Dropped unreadable packet from \(name) (wrong group key)")
             if isUnverified(link) { reject(link, reason: "can't prove the group code") }
             return
