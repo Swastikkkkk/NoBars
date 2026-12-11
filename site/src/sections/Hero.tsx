@@ -1,3 +1,4 @@
+import ShinyText from "@/components/ShinyText"
 import { useRef, useState } from "react"
 import { DemoModal } from "@/components/DemoModal"
 import type { Tab } from "@/components/MockApp"
@@ -32,6 +33,11 @@ export function Hero() {
     <section ref={root} id="top" className="relative overflow-hidden pt-36 sm:pt-44">
       <MeshCanvas className="pointer-events-none absolute inset-0 h-full w-full opacity-80 [mask-image:radial-gradient(ellipse_at_50%_35%,black_30%,transparent_75%)]" />
       <div className="relative mx-auto max-w-5xl px-5 text-center">
+        <a href="#how" className="hero-sub mb-8 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] py-1 pl-1 pr-3.5 text-[13px] whitespace-nowrap text-white/70 transition-colors hover:bg-white/[0.08]">
+          <span className="whitespace-nowrap rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-black">New in 1.6</span>
+          <ShinyText text="Any phone nearby now relays" speed={3} color="rgba(255,255,255,0.6)" shineColor="#fff" />
+          <LuArrowRight className="h-3.5 w-3.5" />
+        </a>
         <h1 className="text-[52px] font-semibold leading-[0.98] sm:text-[92px]">
           <span className="block overflow-hidden pb-1"><span className="hero-line text-metal block">No signal.</span></span>
           <span className="block overflow-hidden pb-2"><span className="hero-line block text-white/35">Still connected.</span></span>

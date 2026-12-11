@@ -14,6 +14,7 @@ import { Nav } from "@/sections/Nav"
 import { Hero } from "@/sections/Hero"
 import { Faq } from "@/sections/Faq"
 import { Footer } from "@/sections/Footer"
+import { Cta } from "@/sections/Cta"
 
 gsap.registerPlugin(ScrollTrigger)
 ScrollTrigger.config({ ignoreMobileResize: true })
@@ -76,6 +77,7 @@ export default function App() {
           <Calls />
           <OnePrompt />
           <Faq />
+          <Cta />
         </main>
         <Footer />
       </div>
