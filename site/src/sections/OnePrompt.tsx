@@ -11,7 +11,6 @@ const SOURCE = "https://swastikkkkk.github.io/NoBars/altstore.json"
 const IOS_PAGE = "https://swastikkkkk.github.io/NoBars/?get=iphone#install"
 const ALTSTORE = `altstore://source?url=${encodeURIComponent(SOURCE)}`
 const SIDESTORE = `sidestore://source?url=${encodeURIComponent(SOURCE)}`
-const ANDROID_PAGE = "https://swastikkkkk.github.io/NoBars/?get=android#install"
 const OBTAINIUM = "obtainium://add/https://github.com/Swastikkkkk/NoBars"
 
 function Steps({ items }: { items: [string, string][] }) {
@@ -39,7 +38,7 @@ export function OnePrompt() {
     setMobile(ios || android)
     if (ios || new URLSearchParams(location.search).get("get") === "iphone") setPlat("iphone")
     const opts = { type: "svg" as const, margin: 0, color: { dark: "#000000", light: "#ffffff" }, errorCorrectionLevel: "M" as const }
-    QRCode.toString(ANDROID_PAGE, opts).then(setQr)
+    QRCode.toString(APK_URL, opts).then(setQr)
     QRCode.toString(IOS_PAGE, opts).then(setIosQr)
   }, [])
 
@@ -78,7 +77,7 @@ export function OnePrompt() {
               </div>
               <span className="mt-2 block text-[13px] text-white/40">5 MB · free · Obtainium is a free app at obtainium.imranr.dev</span>
               <Steps items={([
-                ["Scan the code with your Android camera", "Or open this page on your phone, then tap Download."],
+                ["Scan the code with your Android camera", "The download starts right away. Or open this page on your phone and tap Download."],
                 ["Open the downloaded file", "From the notification or your Downloads."],
                 ["Allow installs from your browser", "Android asks once. Tap Settings, turn on Allow, go back."],
                 ["Tap Install, then Open", "If Play Protect warns, tap More details → Install anyway. It's not on the Play Store yet."],
