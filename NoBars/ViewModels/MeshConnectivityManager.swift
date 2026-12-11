@@ -310,6 +310,10 @@ final class MeshConnectivityManager: NSObject {
 
     private func appendMessage(_ message: MeshMessage) {
         receivedMessages.append(message)
+        // Keep memory and list rendering bounded the same way the saved file is.
+        if receivedMessages.count > ChatArchive.limit {
+            receivedMessages.removeFirst(receivedMessages.count - ChatArchive.limit)
+        }
         saveChatSoon()
     }
 
@@ -421,6 +425,9 @@ final class MeshConnectivityManager: NSObject {
     }
 
     func leaveMesh() {
+        // Nobody can hear us once we leave, so don't leave a call or the compass running.
+        if voice.isInCall { voice.endCall() }
+        stopCompass()
         stopPanicMode()
         stopHosting()
         stopBrowsing()

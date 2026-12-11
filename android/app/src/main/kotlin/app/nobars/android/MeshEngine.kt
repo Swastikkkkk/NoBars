@@ -200,6 +200,7 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
     fun stop() {
         endCall(notice = null)
         stopSos()
+        if (pendingSave != null) saveChat()
         if (btReceiverOn) { runCatching { context.unregisterReceiver(btReceiver) }; btReceiverOn = false }
         ble.stop()
         nameByLink.clear(); unverified.clear(); relayLinks.clear()
@@ -258,7 +259,7 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
         note("Delivered ${outbox.size} queued message(s)")
         outbox.clear()
         update { s -> s.copy(messages = s.messages.map { if (it.id in ids) it.copy(pending = false) else it }) }
-        saveChat()
+        saveChatSoon()
     }
 
     private fun broadcast(p: MeshPacket, excluding: String?) {
@@ -782,10 +783,22 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
 
     private fun appendMessage(m: ChatMessage) {
         update { it.copy(messages = (it.messages + m).takeLast(1000)) }
-        saveChat()
+        saveChatSoon()
     }
 
-    private fun saveChat() {
+    /** Disk writes run off the main thread, one at a time, in order. */
+    private val diskWriter = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var pendingSave: Runnable? = null
+
+    /** Batches chat saves so a burst of messages doesn't block the UI with JSON and file writes. */
+    private fun saveChatSoon() {
+        pendingSave?.let { main.removeCallbacks(it) }
+        pendingSave = Runnable { pendingSave = null; saveChat(async = true) }.also { main.postDelayed(it, 400) }
+    }
+
+    private fun saveChat(async: Boolean = false) {
+        if (!async) pendingSave?.let { main.removeCallbacks(it); pendingSave = null }
+        val file = chatFile()
         val arr = JSONArray()
         _state.value.messages.forEach {
             arr.put(JSONObject().put("id", it.id).put("sender", it.sender).put("text", it.text)
@@ -793,22 +806,29 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
         }
         val queued = JSONArray()
         outbox.forEach { (p, id) -> queued.put(JSONObject().put("packet", p.toJson()).put("id", id)) }
-        runCatching { chatFile().writeText(JSONObject().put("messages", arr).put("outbox", queued).toString()) }
+        val json = JSONObject().put("messages", arr).put("outbox", queued).toString()
+        if (async) diskWriter.execute { runCatching { file.writeText(json) } }
+        else runCatching { file.writeText(json) }
     }
 
     private fun loadChat() {
         outbox.clear()
         val o = runCatching { JSONObject(chatFile().readText()) }.getOrNull()
         val arr = o?.optJSONArray("messages") ?: JSONArray()
-        val list = (0 until arr.length()).map { i ->
-            val m = arr.getJSONObject(i)
-            ChatMessage(m.getString("id"), m.getString("sender"), m.getString("text"), m.getLong("time"),
-                m.optBoolean("pending"), m.optBoolean("system"))
+        // A damaged entry is skipped instead of crashing the app on launch.
+        val list = (0 until arr.length()).mapNotNull { i ->
+            runCatching {
+                val m = arr.getJSONObject(i)
+                ChatMessage(m.getString("id"), m.getString("sender"), m.getString("text"), m.getLong("time"),
+                    m.optBoolean("pending"), m.optBoolean("system"))
+            }.getOrNull()
         }
         val q = o?.optJSONArray("outbox") ?: JSONArray()
         for (i in 0 until q.length()) {
-            val item = q.getJSONObject(i)
-            MeshPacket.fromJson(item.getString("packet"))?.let { outbox += it to item.getString("id") }
+            runCatching {
+                val item = q.getJSONObject(i)
+                MeshPacket.fromJson(item.getString("packet"))?.let { outbox += it to item.getString("id") }
+            }
         }
         update { it.copy(messages = list) }
     }

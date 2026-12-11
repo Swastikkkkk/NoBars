@@ -137,7 +137,8 @@ class CallAudio(context: Context, private val onChunk: (ByteArray) -> Unit) {
             while (running) {
                 val data = decodeQueue.poll(250, TimeUnit.MILLISECONDS) ?: continue
                 val pcm: ShortArray? = if (MeshAudioPayload.isOpus(data)) {
-                    MeshAudioPayload.unpack(data)?.let { frames -> opus?.decode(frames) }?.let { s ->
+                    // A codec error drops this packet instead of crashing the call thread.
+                    MeshAudioPayload.unpack(data)?.let { frames -> runCatching { opus?.decode(frames) }.getOrNull() }?.let { s ->
                         ShortArray(s.size) { (s[it] * GAIN).toInt().coerceIn(-32_768, 32_767).toShort() }
                     }
                 } else {
