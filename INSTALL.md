@@ -17,6 +17,8 @@ Claude reads this file, picks the right installer below, runs it, and tells you 
 | Your phone | Your computer | Run this |
 |---|---|---|
 | Android | none, just the phone | Open [NoBars.apk](https://github.com/Swastikkkkk/NoBars/releases/latest/download/NoBars.apk) on the phone, allow installs from your browser, tap Install |
+| Android | none, auto updates | In [Obtainium](https://obtainium.imranr.dev), add `https://github.com/Swastikkkkk/NoBars`. It installs NoBars and updates it on every release |
+| iPhone | none after the first setup | With [AltStore](https://altstore.io) or SideStore on the phone, add the source `https://swastikkkkk.github.io/NoBars/altstore.json` and tap Install. It renews and updates by itself |
 | Android | Mac or Linux | `curl -fsSL https://raw.githubusercontent.com/Swastikkkkk/NoBars/main/scripts/install-android.sh \| bash` |
 | Android | Windows | `irm https://raw.githubusercontent.com/Swastikkkkk/NoBars/main/scripts/install-android.ps1 \| iex` (PowerShell) |
 | iPhone | Mac | `curl -fsSL https://raw.githubusercontent.com/Swastikkkkk/NoBars/main/scripts/install-ios.sh \| bash` |
@@ -51,13 +53,13 @@ With a free Apple ID the app runs for 7 days. Run the installer again to refresh
 
 On every phone: open NoBars, pick a name, type **the same group code**, and allow Bluetooth, Local Network, Location, Microphone and Notifications. Keep **Wi-Fi and Bluetooth on** (no internet or mobile data needed). Phones in range connect in a few seconds.
 
-Quick test with two phones: send a chat message, tap the call button on the other person's card, answer, talk. Two iPhones near each other can switch the call to video.
+Quick test with two phones: send a chat message, tap the call button on the other person's card, answer, talk, then turn on video.
 
 | | iPhone + iPhone | Anything with Android |
 |---|---|---|
 | Chat, location, SOS | Yes, multi-hop | Yes, multi-hop |
 | Voice calls | Yes, direct Wi-Fi or through the mesh | Yes, over Bluetooth and through the mesh |
-| Video calls | Yes, when the two iPhones are in Wi-Fi range | No: Bluetooth can't carry video |
+| Video calls | Yes, full video on direct Wi-Fi, small video through the mesh | Yes, small video over Bluetooth and through the mesh |
 
 ---
 
