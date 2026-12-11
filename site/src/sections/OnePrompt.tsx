@@ -8,7 +8,6 @@ import { CLAUDE_PROMPT, INSTALLERS, INSTALL_DOC, APK_URL, IPA_URL } from "@/lib/
 
 type Plat = "android" | "iphone" | "claude"
 const SOURCE = "https://swastikkkkk.github.io/NoBars/altstore.json"
-const IOS_PAGE = "https://swastikkkkk.github.io/NoBars/?get=iphone#install"
 const ALTSTORE = `altstore://source?url=${encodeURIComponent(SOURCE)}`
 const SIDESTORE = `sidestore://source?url=${encodeURIComponent(SOURCE)}`
 const OBTAINIUM = "obtainium://add/https://github.com/Swastikkkkk/NoBars"
@@ -39,7 +38,7 @@ export function OnePrompt() {
     if (ios || new URLSearchParams(location.search).get("get") === "iphone") setPlat("iphone")
     const opts = { type: "svg" as const, margin: 0, color: { dark: "#000000", light: "#ffffff" }, errorCorrectionLevel: "M" as const }
     QRCode.toString(APK_URL, opts).then(setQr)
-    QRCode.toString(IOS_PAGE, opts).then(setIosQr)
+    QRCode.toString(IPA_URL, opts).then(setIosQr)
   }, [])
 
   const tabs: [Plat, React.ReactNode, string][] = [
@@ -103,8 +102,8 @@ export function OnePrompt() {
                   <a href={SIDESTORE} className="inline-flex items-center gap-2 rounded-full border border-white/15 px-5 py-3 text-[15px] font-medium text-white/90 transition-colors hover:bg-white/5">Add to SideStore</a>
                 </div>
                 <Steps items={([
-                  ["Scan the code with your iPhone camera", "Or open this page on your iPhone."],
-                  ["Tap Add to AltStore (or SideStore)", "Then tap Install on NoBars."],
+                  ["Scan the code with your iPhone camera", "NoBars.ipa downloads to Files."],
+                  ["Open it with AltStore or SideStore", "Share the file to AltStore (or SideStore) and it installs. Or tap Add to AltStore above for auto updates."],
                   ["First time only: get AltStore", "Free from altstore.io. It needs a computer once, never again after that."],
                 ] as [string, string][]).filter(([t]) => !(mobile && t.startsWith("Scan")))} />
               </div>
