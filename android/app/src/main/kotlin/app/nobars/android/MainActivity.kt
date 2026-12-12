@@ -498,9 +498,9 @@ private fun BuddyChip(name: String, viaMesh: Boolean, s: MeshState, onCall: (Boo
                 Icon(Icons.Filled.Warning, null, tint = Alert, modifier = Modifier.size(12.dp))
                 Text(" SOS", color = Alert, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
-            buddy != null && s.me != null -> Text(distanceAndBearing(s.me, buddy), color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
-            viaMesh -> Text("via mesh", color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
-            else -> Text("Bluetooth", color = Mint.copy(alpha = 0.9f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            buddy != null && s.me != null -> Text(distanceAndBearing(s.me, buddy), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+            viaMesh -> Text("via mesh", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp)
+            else -> Text("Bluetooth", color = Mint.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -540,7 +540,7 @@ private fun MessageRow(m: ChatMessage, mine: Boolean) {
         }
         Text(
             (if (m.pending) "Queued · " else if (mine) "Sent · " else "") + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(m.time)),
-            color = Color.White.copy(alpha = 0.3f), fontSize = 10.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
         )
     }
 }

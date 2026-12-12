@@ -121,6 +121,7 @@ private struct HomeTab: View {
                             .font(.subheadline)
                             .foregroundStyle(.white.opacity(0.55))
                     }
+                    .accessibilityLabel("Settings")
                 }
                 ToolbarItem(placement: .principal) {
                     Text(mesh.groupCode.isEmpty ? "NoBars" : "#\(mesh.groupCode)")
@@ -136,6 +137,7 @@ private struct HomeTab: View {
                             .foregroundStyle(mesh.isPanicBroadcasting ? NoBarsTheme.alert : .white.opacity(0.55))
                             .symbolEffect(.pulse, isActive: mesh.isPanicBroadcasting)
                     }
+                    .accessibilityLabel(mesh.isPanicBroadcasting ? "Stop sharing SOS location" : "Share SOS location")
                 }
             }
         }
@@ -434,7 +436,7 @@ private struct HomeTab: View {
                                 Spacer()
                                 Text(m.date.formatted(date: .omitted, time: .shortened))
                                     .font(.caption2)
-                                    .foregroundStyle(.white.opacity(0.28))
+                                    .foregroundStyle(.white.opacity(0.45))
                             }
                             Text(m.text)
                                 .font(.subheadline)
@@ -452,7 +454,7 @@ private struct HomeTab: View {
             HStack(spacing: 10) {
                 TextField("", text: $draft,
                           prompt: Text("Send a message…")
-                            .foregroundColor(.white.opacity(0.22)))
+                            .foregroundColor(.white.opacity(0.4)))
                     .textFieldStyle(.plain)
                     .foregroundStyle(.white)
                     .font(.subheadline)
@@ -463,6 +465,7 @@ private struct HomeTab: View {
                         .font(.system(size: 30))
                         .foregroundStyle(canSend ? NoBarsTheme.accent : .white.opacity(0.12))
                 }
+                .accessibilityLabel("Send")
                 .disabled(!canSend)
                 .animation(.easeOut(duration: 0.15), value: canSend)
             }
@@ -603,18 +606,18 @@ private struct PeerChip: View {
                     .foregroundStyle(.white.opacity(0.65))
                     .lineLimit(1)
                 HStack(spacing: 3) {
-                    Image(systemName: linkIcon).font(.system(size: 8, weight: .bold))
+                    Image(systemName: linkIcon).font(.system(size: 9, weight: .bold))
                     Text(mesh.linkLabel(for: name))
                 }
-                .font(.system(size: 9, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(viaMesh ? .white.opacity(0.4) : NoBarsTheme.mint.opacity(0.9))
             }
 
             HStack(spacing: 6) {
-                chipButton("message.fill") { onMessage() }
-                chipButton("phone.fill") { mesh.startCall(with: name) }
+                chipButton("message.fill", label: "Message \(name)") { onMessage() }
+                chipButton("phone.fill", label: "Call \(name)") { mesh.startCall(with: name) }
                 if mesh.canVideoCall(name) {
-                    chipButton("video.fill") { mesh.startCall(with: name, video: true) }
+                    chipButton("video.fill", label: "Video call \(name)") { mesh.startCall(with: name, video: true) }
                 }
             }
         }
@@ -626,7 +629,7 @@ private struct PeerChip: View {
             LinearGradient(colors: [.white.opacity(0.14), .white.opacity(0.03)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
     }
 
-    private func chipButton(_ icon: String, action: @escaping () -> Void) -> some View {
+    private func chipButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
         Button { MeshConnectivityManager.haptic(); action() } label: {
             Image(systemName: icon)
                 .font(.system(size: 11, weight: .semibold))
@@ -635,6 +638,7 @@ private struct PeerChip: View {
                 .background(.white.opacity(0.09), in: Circle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(label)
         .disabled(mesh.voice.isInCall && icon != "message.fill")
     }
 }
@@ -783,7 +787,7 @@ private struct FullChatTab: View {
             }
             HStack(spacing: 10) {
                 TextField("", text: $draft,
-                          prompt: Text("Message…").foregroundColor(.white.opacity(0.28)))
+                          prompt: Text("Message…").foregroundColor(.white.opacity(0.4)))
                     .textFieldStyle(.plain)
                     .foregroundStyle(.white)
                     .font(.subheadline)
@@ -806,6 +810,7 @@ private struct FullChatTab: View {
                             .foregroundStyle(canSend ? .white : .white.opacity(0.2))
                     }
                 }
+                .accessibilityLabel("Send")
                 .disabled(!canSend)
                 .animation(.spring(duration: 0.2), value: canSend)
             }
@@ -919,15 +924,15 @@ private struct ChatBubble: View {
                                     Image(systemName: "clock").font(.caption2)
                                     Text("Sending…").font(.caption2)
                                 }
-                                .foregroundStyle(.white.opacity(0.28))
+                                .foregroundStyle(.white.opacity(0.45))
                             } else {
                                 HStack(spacing: 4) {
-                                    if mine { Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)) }
+                                    if mine { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)) }
                                     Text(mine ? "Sent · \(message.date.formatted(date: .omitted, time: .shortened))"
                                               : message.date.formatted(date: .omitted, time: .shortened))
                                 }
                                 .font(.caption2)
-                                .foregroundStyle(.white.opacity(0.32))
+                                .foregroundStyle(.white.opacity(0.45))
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)

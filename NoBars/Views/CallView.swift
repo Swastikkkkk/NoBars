@@ -144,6 +144,7 @@ struct CallView: View {
                         .background(Color.green, in: Circle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(voice.wantsVideo ? "Accept video call" : "Accept call")
                 Text("Accept").font(.caption2).foregroundStyle(.white.opacity(0.85))
             }
             .frame(maxWidth: .infinity)
@@ -229,7 +230,10 @@ struct CallView: View {
                     .overlay(Circle().stroke(.white.opacity(0.15), lineWidth: 1))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(engaged ? .isSelected : [])
             Text(label)
+                .accessibilityHidden(true)
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.85))
         }
