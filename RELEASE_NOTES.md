@@ -6,6 +6,13 @@ Offline mesh chat, live location, SOS and calls for iPhone and Android. No inter
 - `NoBars.apk`: Android 10+. Open it on the phone to install.
 - `NoBars-unsigned.ipa`: iPhone, iOS 26+. Sideload with Sideloadly, or build with `scripts/install-ios.sh` on a Mac.
 
+**Fixed in 1.6.1**
+- Android: one bad voice packet no longer crashes the app mid-call
+- Android: chat history saves in the background, so a burst of messages doesn't freeze the screen
+- Android: a damaged saved message no longer stops the app from opening
+- iPhone: chat kept in memory is capped at 1,000 messages, like the saved history
+- iPhone: Leave Mesh also ends any call and stops the compass
+
 **New in 1.6**
 - The crowd is the network: any NoBars phone nearby now carries your messages, location, SOS and call signals, even if it's in another group. It stays sealed: only your group can read it
 - Voice and video still travel only through your own group, so strangers' phones aren't asked to stream
