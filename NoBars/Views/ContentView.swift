@@ -22,6 +22,7 @@ struct RootView: View {
                 SplashView()
                     .transition(.opacity)
                     .zIndex(10)
+                    .onTapGesture { withAnimation(.easeOut(duration: 0.3)) { showSplash = false } }
             }
         }
         .tint(NoBarsTheme.accent)
@@ -29,11 +30,13 @@ struct RootView: View {
         .animation(.easeInOut, value: onboarded)
         .animation(.easeInOut, value: walkthroughDone)
         .onOpenURL { url in
+            // An SOS from Control Center or Siri shouldn't wait behind the splash.
+            showSplash = false
             if onboarded { mesh.handle(url: url) }
         }
         .task {
-            try? await Task.sleep(for: .seconds(2.0))
-            withAnimation(.easeOut(duration: 0.5)) { showSplash = false }
+            try? await Task.sleep(for: .seconds(1.2))
+            withAnimation(.easeOut(duration: 0.4)) { showSplash = false }
         }
     }
 

@@ -5,7 +5,16 @@ struct DashboardView: View {
     let mesh: MeshConnectivityManager
     @State private var selectedTab = 0
     @State private var showSettings = false
-    @State private var unread = 0
+    /// The newest message seen in Chat. Unread counts real messages from others
+    /// after it, so the badge stays right when history is capped or cleared.
+    @State private var lastSeenID: UUID?
+
+    private var unread: Int {
+        let msgs = mesh.receivedMessages
+        let start = lastSeenID.flatMap { id in msgs.lastIndex { $0.id == id } }.map { $0 + 1 } ?? 0
+        guard start < msgs.count else { return 0 }
+        return msgs[start...].reduce(0) { $0 + ((!$1.isSystem && $1.sender != mesh.myName) ? 1 : 0) }
+    }
 
     /// Debug-only: steps through tabs for CI screenshots (`-meshTestTabs 0,1,2`).
     private func runScreenshotTour() async {
@@ -42,15 +51,10 @@ struct DashboardView: View {
         .tint(NoBarsTheme.accent)
         .onAppear { applyTabBarStyle() }
         .task { await runScreenshotTour() }
-        .onChange(of: selectedTab) { _, tab in if tab == 1 { unread = 0 } }
-        .onChange(of: mesh.receivedMessages.count) {
-            if selectedTab != 1,
-               let last = mesh.receivedMessages.last,
-               !last.isSystem,
-               last.sender != mesh.myName {
-                unread += 1
-            }
-        }
+        .onAppear { lastSeenID = mesh.receivedMessages.last?.id }
+        .onChange(of: selectedTab) { _, tab in if tab == 1 { lastSeenID = mesh.receivedMessages.last?.id } }
+        .onChange(of: mesh.receivedMessages.last?.id) { _, id in if selectedTab == 1 { lastSeenID = id } }
+        .sensoryFeedback(.selection, trigger: selectedTab)
         .overlay(alignment: .bottom) {
             if let msg = mesh.toast {
                 Text(msg)
@@ -72,7 +76,6 @@ struct DashboardView: View {
 
     private func applyTabBarStyle() {
         let bar = UITabBarAppearance()
-        bar.configureWithOpaqueBackground()
         bar.configureWithDefaultBackground()
         bar.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterialDark)
         bar.backgroundColor = UIColor(white: 0.02, alpha: 0.6)
@@ -89,6 +92,7 @@ private struct HomeTab: View {
     @Binding var selectedTab: Int
     @State private var draft = ""
     @State private var showCompass = false
+    @State private var selectedBuddy: String?
 
     var body: some View {
         NavigationStack {
@@ -131,13 +135,13 @@ private struct HomeTab: View {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         MeshConnectivityManager.haptic()
-                        mesh.togglePanic()
+                        mesh.toggleLocationSharing()
                     } label: {
-                        Image(systemName: mesh.isPanicBroadcasting ? "location.fill" : "location")
-                            .foregroundStyle(mesh.isPanicBroadcasting ? NoBarsTheme.alert : .white.opacity(0.55))
-                            .symbolEffect(.pulse, isActive: mesh.isPanicBroadcasting)
+                        Image(systemName: mesh.isSharingLocation ? "location.fill" : "location")
+                            .foregroundStyle(mesh.isSharingLocation ? NoBarsTheme.mint : .white.opacity(0.55))
+                            .symbolEffect(.pulse, isActive: mesh.isSharingLocation)
                     }
-                    .accessibilityLabel(mesh.isPanicBroadcasting ? "Stop sharing SOS location" : "Share SOS location")
+                    .accessibilityLabel(mesh.isSharingLocation ? "Stop sharing location" : "Share location with the group")
                 }
             }
         }
@@ -146,7 +150,7 @@ private struct HomeTab: View {
     // MARK: Radar section (full-width immersive)
 
     private var ringColor: Color {
-        !mesh.connectedPeers.isEmpty ? .green : (mesh.isLive ? NoBarsTheme.accent : .white)
+        !mesh.connectedPeers.isEmpty ? NoBarsTheme.mint : (mesh.isLive ? NoBarsTheme.accent : .white)
     }
 
     private var radarSection: some View {
@@ -169,7 +173,7 @@ private struct HomeTab: View {
             .padding(.horizontal, 20)
             .padding(.top, 8)
 
-            MeshRadarView(mesh: mesh, size: 300)
+            MeshRadarView(mesh: mesh, size: 300) { selectedBuddy = $0 }
                 .padding(.vertical, 4)
 
             VStack(spacing: 4) {
@@ -210,6 +214,17 @@ private struct HomeTab: View {
         }
         .frame(maxWidth: .infinity)
         .navigationDestination(isPresented: $showCompass) { CompassView(mesh: mesh) }
+        .confirmationDialog(selectedBuddy ?? "", isPresented: Binding(get: { selectedBuddy != nil }, set: { if !$0 { selectedBuddy = nil } }),
+                            titleVisibility: .visible, presenting: selectedBuddy) { name in
+            Button("Message") { selectedTab = 1 }
+            Button("Call") { mesh.startCall(with: name) }.disabled(mesh.voice.isInCall)
+            if mesh.canVideoCall(name) {
+                Button("Video call") { mesh.startCall(with: name, video: true) }.disabled(mesh.voice.isInCall)
+            }
+            if mesh.buddyLocations[name] != nil { Button("Find on compass") { showCompass = true } }
+        } message: { name in
+            Text(mesh.linkLabel(for: name))
+        }
     }
 
     private var headline: String {
@@ -276,7 +291,7 @@ private struct HomeTab: View {
     }
 
     private var statusColor: Color {
-        !mesh.connectedPeers.isEmpty ? .green : (mesh.isLive ? .yellow : .white.opacity(0.25))
+        !mesh.connectedPeers.isEmpty ? NoBarsTheme.mint : (mesh.isLive ? .yellow : .white.opacity(0.25))
     }
     private var statusLabel: String {
         !mesh.connectedPeers.isEmpty ? "\(mesh.connectedPeers.count) online" : (mesh.isLive ? "Scanning" : "Offline")
@@ -373,7 +388,7 @@ private struct HomeTab: View {
                 Spacer()
                 Text(mesh.meshBuddies.isEmpty ? "\(mesh.connectedPeers.count) online" : "\(mesh.connectedPeers.count) nearby \u{00B7} \(mesh.meshBuddies.count) via mesh")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.green)
+                    .foregroundStyle(NoBarsTheme.mint)
             }
             .padding(.horizontal, 2)
 
@@ -419,7 +434,7 @@ private struct HomeTab: View {
             Divider().overlay(.white.opacity(0.05))
 
             if recentRealMessages.isEmpty {
-                Text(mesh.connectedPeers.isEmpty ? "Go live to start chatting with nearby phones" : "No messages yet — say hi!")
+                Text(mesh.connectedPeers.isEmpty ? "Go live to start chatting with nearby phones" : "No messages yet. Say hi!")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.3))
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -482,85 +497,6 @@ private struct HomeTab: View {
         draft = ""
         selectedTab = 1
     }
-
-    // MARK: Tools grid
-
-    private var toolsGrid: some View {
-        HStack(spacing: 12) {
-            NavigationLink { CompassView(mesh: mesh) } label: {
-                toolTile(
-                    gradient: LinearGradient(
-                        colors: [NoBarsTheme.accent.opacity(0.35), NoBarsTheme.accent.opacity(0.08)],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    ),
-                    icon: "location.north.line.fill",
-                    label: "Compass",
-                    detail: mesh.connectedPeers.isEmpty ? "Go live first" : "\(mesh.connectedPeers.count) trackable"
-                )
-            }
-            .buttonStyle(.plain)
-
-            NavigationLink { BuddyMapView(mesh: mesh) } label: {
-                toolTile(
-                    gradient: LinearGradient(
-                        colors: [Color.blue.opacity(0.35), Color.blue.opacity(0.08)],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    ),
-                    icon: "map.fill",
-                    label: "Map",
-                    detail: mesh.buddyLocations.isEmpty ? "No pings yet" : "\(mesh.buddyLocations.count) pinned"
-                )
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    private func toolTile(gradient: LinearGradient, icon: String, label: String, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Image(systemName: icon)
-                .font(.title2.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(width: 46, height: 46)
-                .background(gradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-            Spacer()
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(label)
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(.white)
-                Text(detail)
-                    .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.38))
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .frame(height: 122)
-        .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(.white.opacity(0.07), lineWidth: 1))
-    }
-}
-
-// MARK: - Scanning ring (separate view so onAppear fires on every scan start)
-
-private struct ScanningRing: View {
-    let color: Color
-    @State private var rotation: Double = 0
-
-    var body: some View {
-        Circle()
-            .trim(from: 0.0, to: 0.78)
-            .stroke(color.opacity(0.85), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-            .frame(width: 122, height: 122)
-            .rotationEffect(.degrees(rotation - 90))
-            .onAppear {
-                rotation = 0
-                withAnimation(.linear(duration: 1.8).repeatForever(autoreverses: false)) {
-                    rotation = 360
-                }
-            }
-    }
 }
 
 // MARK: - Peer chip
@@ -594,7 +530,7 @@ private struct PeerChip: View {
                         .foregroundStyle(NoBarsTheme.alert)
                         .offset(x: 2, y: 2)
                 } else if mesh.buddyLocations[name] != nil {
-                    Circle().fill(.green).frame(width: 13, height: 13)
+                    Circle().fill(NoBarsTheme.mint).frame(width: 13, height: 13)
                         .overlay(Circle().stroke(.black, lineWidth: 2))
                         .offset(x: 3, y: 3)
                 }
@@ -648,12 +584,41 @@ private struct PeerChip: View {
 private struct FullChatTab: View {
     let mesh: MeshConnectivityManager
     @State private var draft = ""
+    @State private var atBottom = true
     @FocusState private var composerFocused: Bool
 
+    /// Grouping for each message in one pass (was a scan per row, which
+    /// lagged with a long history).
+    private struct ChatRow: Identifiable {
+        let message: MeshMessage
+        let showAvatar, showName, lastInGroup: Bool
+        var id: UUID { message.id }
+    }
+
+    private var rows: [ChatRow] {
+        let msgs = mesh.receivedMessages
+        var nextSender = [String?](repeating: nil, count: msgs.count)
+        var upcoming: String?
+        for i in msgs.indices.reversed() {
+            nextSender[i] = upcoming
+            if !msgs[i].isSystem { upcoming = msgs[i].sender }
+        }
+        var prev: String?
+        return msgs.indices.map { i in
+            let m = msgs[i]
+            let mine = m.sender == mesh.myName
+            let nextSame = nextSender[i] == m.sender
+            let prevSame = prev == m.sender
+            if !m.isSystem { prev = m.sender }
+            return ChatRow(message: m, showAvatar: !mine && !nextSame && !m.isSystem,
+                       showName: !mine && !prevSame && !m.isSystem, lastInGroup: !nextSame)
+        }
+    }
+
     private let quickReplies = [
-        "Where are you? 👀",
-        "I'm here! Come find me 📍",
-        "On my way! 🏃"
+        "Where are you?",
+        "I'm here, come find me",
+        "On my way"
     ]
 
     var body: some View {
@@ -680,10 +645,10 @@ private struct FullChatTab: View {
     }
 
     private var peerSubtitle: String {
-        switch mesh.connectedPeers.count {
-        case 0: return "no one on mesh yet"
-        case 1: return "1 person on mesh"
-        default: return "\(mesh.connectedPeers.count) people on mesh"
+        switch mesh.connectedPeers.count + mesh.meshBuddies.count {
+        case 0: return "no one in reach yet"
+        case 1: return "1 person in reach"
+        case let n: return "\(n) people in reach"
         }
     }
 
@@ -694,20 +659,15 @@ private struct FullChatTab: View {
                     if mesh.receivedMessages.isEmpty {
                         emptyState
                     } else {
-                        ForEach(Array(mesh.receivedMessages.enumerated()), id: \.element.id) { i, m in
-                            let mine = m.sender == mesh.myName
-                            let nextReal = (i + 1..<mesh.receivedMessages.count).first { !mesh.receivedMessages[$0].isSystem }
-                            let prevReal = (0..<i).last { !mesh.receivedMessages[$0].isSystem }
-                            let nextSame = nextReal.map { mesh.receivedMessages[$0].sender == m.sender } ?? false
-                            let prevSame = prevReal.map { mesh.receivedMessages[$0].sender == m.sender } ?? false
+                        ForEach(rows) { row in
                             ChatBubble(
-                                message: m,
-                                mine: mine,
-                                showAvatar: !mine && !nextSame && !m.isSystem,
-                                showName: !mine && !prevSame && !m.isSystem,
-                                isLastInGroup: !nextSame
+                                message: row.message,
+                                mine: row.message.sender == mesh.myName,
+                                showAvatar: row.showAvatar,
+                                showName: row.showName,
+                                isLastInGroup: row.lastInGroup
                             )
-                            .id(m.id)
+                            .id(row.id)
                         }
                     }
                 }
@@ -716,13 +676,36 @@ private struct FullChatTab: View {
                 .padding(.bottom, 10)
             }
             .scrollDismissesKeyboard(.immediately)
-            .onChange(of: mesh.receivedMessages.count) {
-                if let last = mesh.receivedMessages.last {
-                    withAnimation(.spring(duration: 0.3)) {
-                        proxy.scrollTo(last.id, anchor: .bottom)
+            .defaultScrollAnchor(.bottom)
+            .onScrollGeometryChange(for: Bool.self) { geo in
+                geo.contentOffset.y + geo.containerSize.height >= geo.contentSize.height - 120
+            } action: { _, bottom in atBottom = bottom }
+            // Follow new messages when already at the bottom or when it's ours,
+            // so reading back through history isn't yanked away.
+            .onChange(of: mesh.receivedMessages.last?.id) { _, id in
+                guard let id, let last = mesh.receivedMessages.last,
+                      atBottom || last.sender == mesh.myName else { return }
+                withAnimation(.spring(duration: 0.3)) { proxy.scrollTo(id, anchor: .bottom) }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !atBottom, let last = mesh.receivedMessages.last {
+                    Button {
+                        MeshConnectivityManager.haptic()
+                        withAnimation(.spring(duration: 0.3)) { proxy.scrollTo(last.id, anchor: .bottom) }
+                    } label: {
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 38, height: 38)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay(Circle().stroke(.white.opacity(0.12), lineWidth: 1))
                     }
+                    .accessibilityLabel("Jump to latest message")
+                    .padding(16)
+                    .transition(.scale.combined(with: .opacity))
                 }
             }
+            .animation(.spring(duration: 0.25), value: atBottom)
         }
     }
 
@@ -821,7 +804,7 @@ private struct FullChatTab: View {
     }
 
     private var canSend: Bool { !draft.trimmingCharacters(in: .whitespaces).isEmpty }
-    private func send() { guard canSend else { return }; mesh.sendMessage(draft); draft = "" }
+    private func send() { guard canSend else { return }; MeshConnectivityManager.haptic(); mesh.sendMessage(draft); draft = "" }
 }
 
 // MARK: - Full Map tab
@@ -838,13 +821,14 @@ private struct FullMapTab: View {
                     ToolbarItem(placement: .cancellationAction) {
                         Button {
                             MeshConnectivityManager.haptic()
-                            mesh.togglePanic()
+                            mesh.toggleLocationSharing()
                         } label: {
-                            Label(mesh.isPanicBroadcasting ? "Sharing" : "Share",
-                                  systemImage: mesh.isPanicBroadcasting ? "location.fill.viewfinder" : "location")
-                                .foregroundStyle(mesh.isPanicBroadcasting ? NoBarsTheme.alert : .primary)
-                                .symbolEffect(.pulse, isActive: mesh.isPanicBroadcasting)
+                            Label(mesh.isSharingLocation ? "Sharing" : "Share",
+                                  systemImage: mesh.isSharingLocation ? "location.fill" : "location")
+                                .foregroundStyle(mesh.isSharingLocation ? NoBarsTheme.mint : .primary)
+                                .symbolEffect(.pulse, isActive: mesh.isSharingLocation)
                         }
+                        .accessibilityLabel(mesh.isSharingLocation ? "Stop sharing location" : "Share location with the group")
                     }
                     ToolbarItem(placement: .primaryAction) {
                         NavigationLink { CompassView(mesh: mesh) } label: {
@@ -912,7 +896,6 @@ private struct ChatBubble: View {
                                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                                     .stroke(.white.opacity(mine ? 0.18 : 0.08), lineWidth: 0.75)
                             )
-                            .shadow(color: mine ? NoBarsTheme.accent.opacity(0.35) : .clear, radius: 12, y: 6)
 
                         if !mine { Spacer(minLength: 64) }
                     }
@@ -989,11 +972,19 @@ private struct SettingsView: View {
     @State private var name = ""
     @State private var group = ""
     @State private var showDiagnostics = false
+    @State private var confirm: Confirm?
+
+    private enum Confirm: String, Identifiable { case reset, clear, leave; var id: String { rawValue } }
+
+    private var canSave: Bool {
+        let n = name.trimmingCharacters(in: .whitespaces), g = group.trimmingCharacters(in: .whitespaces)
+        return !n.isEmpty && (n != mesh.myName || g != mesh.groupCode)
+    }
 
     private var groupLabel: String { group.trimmingCharacters(in: .whitespaces) }
     private var shareText: String {
         groupLabel.isEmpty
-            ? "Join my NoBars mesh! Download the app and go live — we'll connect nearby automatically. No internet needed."
+            ? "Join my NoBars mesh! Download the app and go live. We'll connect nearby automatically, no internet needed."
             : "Join my NoBars mesh! Download NoBars, open the app, and enter group code \"\(groupLabel)\". No internet needed."
     }
 
@@ -1009,10 +1000,7 @@ private struct SettingsView: View {
                             .multilineTextAlignment(.trailing).autocorrectionDisabled()
                     }
                     Button("Save changes") { mesh.configure(name: name, group: group); dismiss() }
-                        .disabled(
-                            (name.trimmingCharacters(in: .whitespaces).isEmpty || name == mesh.myName)
-                            && group == mesh.groupCode
-                        )
+                        .disabled(!canSave)
                 }
 
                 Section("Invite friends") {
@@ -1024,7 +1012,7 @@ private struct SettingsView: View {
                         Label("Share invite", systemImage: "square.and.arrow.up")
                     }
                     Text(mesh.groupCode.isEmpty
-                         ? "You're on an open mesh — any nearby NoBars phone can find you."
+                         ? "You're on an open mesh. Any nearby NoBars phone can find you."
                          : "Only phones with code \"\(mesh.groupCode)\" can join your mesh.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
@@ -1036,8 +1024,8 @@ private struct SettingsView: View {
                 Section {
                     LabeledContent("Your key", value: mesh.myFingerprint)
                         .font(.body.monospaced())
-                    Button("Reset trusted buddies") { mesh.resetTrustedBuddies() }
-                    Button("Clear chat history", role: .destructive) { mesh.clearChatHistory() }
+                    Button("Reset trusted buddies") { confirm = .reset }
+                    Button("Clear chat history", role: .destructive) { confirm = .clear }
                 } header: {
                     Text("Privacy")
                 } footer: {
@@ -1065,7 +1053,7 @@ private struct SettingsView: View {
 
                 Section {
                     Button(role: .destructive) {
-                        mesh.leaveMesh(); onboarded = false; dismiss()
+                        confirm = .leave
                     } label: {
                         Label("Leave mesh & reset", systemImage: "rectangle.portrait.and.arrow.right")
                     }
@@ -1078,6 +1066,23 @@ private struct SettingsView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .onAppear { name = mesh.myName; group = mesh.groupCode }
+            .alert(item: $confirm) { what in
+                switch what {
+                case .reset:
+                    Alert(title: Text("Reset trusted buddies?"),
+                          message: Text("Buddies' keys are learned again the next time you meet. Do this if a friend reinstalled the app."),
+                          primaryButton: .destructive(Text("Reset")) { mesh.resetTrustedBuddies() }, secondaryButton: .cancel())
+                case .clear:
+                    Alert(title: Text("Clear chat history?"),
+                          message: Text("Messages on this phone are deleted. Buddies keep their copies."),
+                          primaryButton: .destructive(Text("Clear")) { mesh.clearChatHistory() }, secondaryButton: .cancel())
+                case .leave:
+                    Alert(title: Text("Leave the mesh?"),
+                          message: Text("You stop relaying and go back to the start screen."),
+                          primaryButton: .destructive(Text("Leave")) { mesh.leaveMesh(); onboarded = false; dismiss() },
+                          secondaryButton: .cancel())
+                }
+            }
         }
     }
 }

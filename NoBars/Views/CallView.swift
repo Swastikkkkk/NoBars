@@ -7,6 +7,9 @@ struct CallView: View {
 
     let voice: MeshVoiceCallManager
     let onAccept: () -> Void
+    /// Self-view corner; drag it anywhere and it snaps to the nearest corner.
+    @State private var previewCorner: Alignment = .topTrailing
+    @State private var previewDrag: CGSize = .zero
 
     var body: some View {
         ZStack {
@@ -25,8 +28,8 @@ struct CallView: View {
             .padding(.horizontal, 20)
             .padding(.top, 24)
             .padding(.bottom, 28)
-            .overlay(alignment: .topTrailing) { localPreview }
         }
+        .overlay(alignment: previewCorner) { localPreview.padding(.horizontal, 16).padding(.vertical, 8) }
         .preferredColorScheme(.dark)
         .interactiveDismissDisabled()
     }
@@ -136,7 +139,7 @@ struct CallView: View {
                 voice.endCall()
             }
             VStack(spacing: 6) {
-                Button(action: onAccept) {
+                Button { MeshConnectivityManager.haptic(); onAccept() } label: {
                     Image(systemName: voice.wantsVideo ? "video.fill" : "phone.fill")
                         .font(.title2)
                         .foregroundStyle(.white)
@@ -184,8 +187,31 @@ struct CallView: View {
             .frame(width: 104, height: 146)
             .clipShape(RoundedRectangle(cornerRadius: 16))
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.5), lineWidth: 1))
+            .shadow(color: .black.opacity(0.4), radius: 10, y: 4)
             // Sits inside the safe-area content, so it can't slide off-screen.
-            .padding(.top, 44)
+            .padding(.top, previewCorner == .topTrailing || previewCorner == .topLeading ? 44 : 0)
+            .padding(.bottom, previewCorner == .bottomTrailing || previewCorner == .bottomLeading ? 150 : 0)
+            .offset(previewDrag)
+            .onTapGesture(count: 2) { MeshConnectivityManager.haptic(); voice.flipCamera() }
+            .gesture(
+                DragGesture()
+                    .onChanged { previewDrag = $0.translation }
+                    .onEnded { g in
+                        // Pick the corner the preview was thrown toward.
+                        let right = previewCorner == .topTrailing || previewCorner == .bottomTrailing
+                        let top = previewCorner == .topTrailing || previewCorner == .topLeading
+                        let endX = g.predictedEndTranslation.width, endY = g.predictedEndTranslation.height
+                        let goRight = abs(endX) > 80 ? endX > 0 : right
+                        let goTop = abs(endY) > 120 ? endY < 0 : top
+                        withAnimation(.spring(duration: 0.35, bounce: 0.2)) {
+                            previewCorner = goTop ? (goRight ? .topTrailing : .topLeading) : (goRight ? .bottomTrailing : .bottomLeading)
+                            previewDrag = .zero
+                        }
+                        MeshConnectivityManager.haptic()
+                    }
+            )
+            .accessibilityLabel("Your camera")
+            .accessibilityHint("Double tap to flip the camera")
         }
     }
 
@@ -221,8 +247,9 @@ struct CallView: View {
                                destructive: Bool = false,
                                action: @escaping () -> Void) -> some View {
         VStack(spacing: 6) {
-            Button(action: action) {
+            Button { MeshConnectivityManager.haptic(); action() } label: {
                 Image(systemName: symbol)
+                    .contentTransition(.symbolEffect(.replace))
                     .font(.title2)
                     .foregroundStyle(iconColor(engaged: engaged, destructive: destructive))
                     .frame(width: 60, height: 60)

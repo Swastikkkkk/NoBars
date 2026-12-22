@@ -7,6 +7,8 @@ import CoreLocation
 struct MeshRadarView: View {
     let mesh: MeshConnectivityManager
     var size: CGFloat = 300
+    /// Tapping a buddy on the radar.
+    var onSelect: ((String) -> Void)? = nil
     @Environment(\.scenePhase) private var scenePhase
 
     private struct Blip: Identifiable {
@@ -36,11 +38,12 @@ struct MeshRadarView: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: !mesh.isLive || scenePhase != .active)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
+            let current = blips  // once per frame, not once per use
             ZStack {
                 rings
                 if mesh.isLive { sweep(t) }
-                links
-                ForEach(blips) { b in blip(b, t: t) }
+                links(current)
+                ForEach(current) { b in blip(b, t: t) }
                 center(t)
             }
             .frame(width: size, height: size)
@@ -78,7 +81,7 @@ struct MeshRadarView: View {
             .blendMode(.plusLighter)
     }
 
-    private var links: some View {
+    private func links(_ blips: [Blip]) -> some View {
         Canvas { ctx, sz in
             let c = CGPoint(x: sz.width / 2, y: sz.height / 2)
             for b in blips {
@@ -107,6 +110,11 @@ struct MeshRadarView: View {
                 .fixedSize()
                 .offset(y: b.viaMesh ? 26 : 29)
         }
+        .contentShape(Circle().inset(by: -6))
+        .onTapGesture { MeshConnectivityManager.haptic(); onSelect?(b.id) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(b.id), \(b.sos ? "SOS" : (b.viaMesh ? "via mesh" : "nearby"))")
+        .accessibilityAddTraits(.isButton)
         .offset(x: cos(b.angle) * b.radius, y: sin(b.angle) * b.radius)
         .transition(.scale.combined(with: .opacity))
     }
