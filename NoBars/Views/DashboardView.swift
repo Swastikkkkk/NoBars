@@ -998,6 +998,7 @@ private struct SettingsView: View {
                     LabeledContent("Group code") {
                         TextField("blank = open mesh", text: $group)
                             .multilineTextAlignment(.trailing).autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
                     }
                     Button("Save changes") { mesh.configure(name: name, group: group); dismiss() }
                         .disabled(!canSave)

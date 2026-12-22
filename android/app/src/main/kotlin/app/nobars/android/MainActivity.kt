@@ -290,8 +290,8 @@ private fun Onboarding(initialName: String, initialGroup: String, onJoin: (Strin
         Spacer(Modifier.height(32.dp))
         Field("Your name", name) { name = it }
         Spacer(Modifier.height(12.dp))
-        Field("Group code", group) { group = it }
-        Text("Everyone in your group uses the same code. Longer is more private. Leave blank for the open mesh.",
+        Field("Group code", group, isCode = true) { group = it }
+        Text("Everyone in your group uses the same code, exactly as typed. Longer is more private. Leave blank for the open mesh.",
             color = Color.White.copy(alpha = 0.4f), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
         Spacer(Modifier.height(28.dp))
         Button(
@@ -305,9 +305,13 @@ private fun Onboarding(initialName: String, initialGroup: String, onJoin: (Strin
 }
 
 @Composable
-private fun Field(label: String, value: String, onChange: (String) -> Unit) {
+private fun Field(label: String, value: String, isCode: Boolean = false, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value, onValueChange = onChange, label = { Text(label) }, singleLine = true,
+        // Codes are matched exactly on both platforms: never auto-capitalise them.
+        keyboardOptions = KeyboardOptions(
+            capitalization = if (isCode) androidx.compose.ui.text.input.KeyboardCapitalization.None else androidx.compose.ui.text.input.KeyboardCapitalization.Words,
+            autoCorrectEnabled = !isCode),
         modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = Accent, unfocusedBorderColor = Stroke,
@@ -661,7 +665,7 @@ private fun Settings(engine: MeshEngine, s: MeshState, onDone: () -> Unit, onLea
         Label("You")
         Field("Your name", name) { name = it }
         Spacer(Modifier.height(10.dp))
-        Field("Group code (blank for open mesh)", group) { group = it }
+        Field("Group code (blank for open mesh)", group, isCode = true) { group = it }
         AnimatedVisibility(changed) {
             Button(onClick = { engine.join(name, group); onDone() }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(48.dp),
                 shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {

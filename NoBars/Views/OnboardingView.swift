@@ -120,7 +120,7 @@ struct OnboardingView: View {
             Text("Create or join\na mesh")
                 .font(.title.bold())
                 .multilineTextAlignment(.center)
-            glassField("Group code — or leave blank for open mesh", text: $group)
+            glassField("Group code, or blank for the open mesh", text: $group, isCode: true)
             Button {
                 group = Self.suggestGroupCode()
             } label: {
@@ -129,10 +129,10 @@ struct OnboardingView: View {
                     .foregroundStyle(.white)
             }
             VStack(spacing: 6) {
-                Text("**Leave blank** — connects to any NoBars device nearby.")
+                Text("**Leave blank** to connect with any NoBars phone nearby.")
                     .font(.footnote).foregroundStyle(.white.opacity(0.7))
                     .multilineTextAlignment(.center)
-                Text("**Enter a code** — only phones with the same code can join. Share it with your crew.")
+                Text("**Enter a code** so only phones with the same code can join. Codes are case-sensitive, so share it exactly.")
                     .font(.footnote).foregroundStyle(.white.opacity(0.7))
                     .multilineTextAlignment(.center)
             }
@@ -153,7 +153,7 @@ struct OnboardingView: View {
             .padding(18)
             .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
 
-            Text("Next you\u{2019}ll be asked for Local Network, Location, Mic & Camera \u{2014} tap Allow so buddies, pings and calls work offline.")
+            Text("Next you\u{2019}ll be asked for Local Network, Location, Mic and Camera. Tap Allow so buddies, pings and calls work offline.")
                 .font(.footnote)
                 .foregroundStyle(.white.opacity(0.75))
                 .multilineTextAlignment(.center)
@@ -221,11 +221,16 @@ struct OnboardingView: View {
             .background(.white.opacity(0.14), in: Circle())
     }
 
-    private func glassField(_ placeholder: String, text: Binding<String>) -> some View {
+    private func glassField(_ placeholder: String, text: Binding<String>, isCode: Bool = false) -> some View {
         TextField("", text: text, prompt: Text(placeholder).foregroundColor(.white.opacity(0.5)))
             .textFieldStyle(.plain)
             .foregroundStyle(.white)
             .autocorrectionDisabled()
+            // Group codes are matched exactly (Android doesn't capitalise), so
+            // iOS must not turn "fest24" into "Fest24".
+            .textInputAutocapitalization(isCode ? .never : .words)
+            .submitLabel(.continue)
+            .onSubmit { if canAdvance { advance() } }
             .padding(16)
             .background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.25), lineWidth: 1))
