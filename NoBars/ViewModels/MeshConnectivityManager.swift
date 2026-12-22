@@ -38,6 +38,8 @@ final class MeshConnectivityManager: NSObject {
     }
     private(set) var emergencyBuddies: Set<String> = []
     private(set) var isPanicBroadcasting = false
+    /// Plain live location for the group (no SOS alert), every few seconds.
+    private(set) var isSharingLocation = false
     private(set) var deviceHeading: Double = 0
     private(set) var headingActive = false
     var myCoordinate: CLLocationCoordinate2D? { lastKnownCoordinate }
@@ -81,6 +83,8 @@ final class MeshConnectivityManager: NSObject {
     @ObservationIgnored private let locationManager = CLLocationManager()
     @ObservationIgnored private var lastKnownCoordinate: CLLocationCoordinate2D?
     @ObservationIgnored private var panicTask: Task<Void, Never>?
+    @ObservationIgnored private var shareTask: Task<Void, Never>?
+    @ObservationIgnored private var lastLocationBroadcast = Date.distantPast
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var outbox: [ChatArchive.Queued] = []
     @ObservationIgnored private var peerIDsByName: [String: MCPeerID] = [:]
@@ -429,6 +433,7 @@ final class MeshConnectivityManager: NSObject {
         if voice.isInCall { voice.endCall() }
         stopCompass()
         stopPanicMode()
+        stopLocationSharing()
         stopHosting()
         stopBrowsing()
         session.disconnect()
@@ -531,8 +536,12 @@ final class MeshConnectivityManager: NSObject {
 
     /// Floods our position. The SOS flag always reflects panic mode, so a compass
     /// or timer broadcast can never silently clear an active emergency.
-    private func broadcastMyLocation(_ coordinate: CLLocationCoordinate2D) {
+    private func broadcastMyLocation(_ coordinate: CLLocationCoordinate2D, force: Bool = false) {
         lastKnownCoordinate = coordinate
+        // GPS can fire every second; a flood every second would crowd out chat
+        // and voice on Bluetooth links several hops away.
+        guard force || Date().timeIntervalSince(lastLocationBroadcast) >= 2.5 else { return }
+        lastLocationBroadcast = Date()
         var packet = MeshRelayPacket(kind: .location, senderName: myName,
                                      latitude: coordinate.latitude, longitude: coordinate.longitude,
                                      isEmergency: isPanicBroadcasting)
@@ -558,7 +567,7 @@ final class MeshConnectivityManager: NSObject {
             locationManager.startUpdatingLocation()
             // Send the last fix right away instead of waiting on GPS.
             if lastKnownCoordinate == nil, let cached = locationManager.location { lastKnownCoordinate = cached.coordinate }
-            if let coord = lastKnownCoordinate { broadcastMyLocation(coord) }
+            if let coord = lastKnownCoordinate { broadcastMyLocation(coord, force: true) }
         } else if locationManager.authorizationStatus == .notDetermined {
             locationManager.requestWhenInUseAuthorization()
         }
@@ -577,12 +586,53 @@ final class MeshConnectivityManager: NSObject {
         isPanicBroadcasting = false
         note("SOS stopped")
         // One last packet without the SOS flag so buddies see the all-clear.
-        if let coord = lastKnownCoordinate { broadcastMyLocation(coord) }
-        flashToast("Stopped sharing location")
+        if let coord = lastKnownCoordinate { broadcastMyLocation(coord, force: true) }
+        flashToast(isSharingLocation ? "SOS off. Still sharing your location" : "Stopped sharing location")
         syncLiveActivity()
         panicTask?.cancel(); panicTask = nil
-        if !compassActive { locationManager.stopUpdatingLocation() }
-        locationManager.allowsBackgroundLocationUpdates = false
+        if !compassActive && !isSharingLocation { locationManager.stopUpdatingLocation() }
+        if !isSharingLocation { locationManager.allowsBackgroundLocationUpdates = false }
+    }
+
+    // MARK: Live location (no SOS)
+
+    func toggleLocationSharing() { isSharingLocation ? stopLocationSharing() : startLocationSharing() }
+
+    func startLocationSharing() {
+        guard !isSharingLocation else { return }
+        if isLocationDenied { flashToast("Turn on Location in Settings to share"); return }
+        isSharingLocation = true
+        note("Location sharing started")
+        flashToast("Sharing your location with the group")
+        locationManager.allowsBackgroundLocationUpdates = true
+        locationManager.pausesLocationUpdatesAutomatically = false
+        if isLocationAuthorized {
+            locationManager.startUpdatingLocation()
+            if lastKnownCoordinate == nil, let cached = locationManager.location { lastKnownCoordinate = cached.coordinate }
+            if let coord = lastKnownCoordinate { broadcastMyLocation(coord, force: true) }
+        } else if locationManager.authorizationStatus == .notDetermined {
+            locationManager.requestWhenInUseAuthorization()
+        }
+        shareTask?.cancel()
+        shareTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                guard let self, self.isSharingLocation else { return }
+                if let coord = self.lastKnownCoordinate ?? self.locationManager.location?.coordinate { self.broadcastMyLocation(coord) }
+            }
+        }
+    }
+
+    func stopLocationSharing() {
+        guard isSharingLocation else { return }
+        isSharingLocation = false
+        note("Location sharing stopped")
+        shareTask?.cancel(); shareTask = nil
+        if !isPanicBroadcasting {
+            flashToast("Stopped sharing location")
+            if !compassActive { locationManager.stopUpdatingLocation() }
+            locationManager.allowsBackgroundLocationUpdates = false
+        }
     }
 
     // MARK: Compass
@@ -591,7 +641,7 @@ final class MeshConnectivityManager: NSObject {
         compassActive = true
         if isLocationAuthorized {
             locationManager.startUpdatingLocation()
-            if let coord = lastKnownCoordinate { broadcastMyLocation(coord) }
+            if let coord = lastKnownCoordinate { broadcastMyLocation(coord, force: true) }
         } else if locationManager.authorizationStatus == .notDetermined {
             locationManager.requestWhenInUseAuthorization()
         }
@@ -612,7 +662,7 @@ final class MeshConnectivityManager: NSObject {
         compassBroadcastTask = nil
         locationManager.stopUpdatingHeading()
         headingActive = false
-        if !isPanicBroadcasting { locationManager.stopUpdatingLocation() }
+        if !isPanicBroadcasting && !isSharingLocation { locationManager.stopUpdatingLocation() }
     }
 
     static func bearing(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D) -> Double {
@@ -1236,7 +1286,7 @@ extension MeshConnectivityManager: CLLocationManagerDelegate {
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         Task { @MainActor in
             guard self.isLocationAuthorized else { return }
-            if self.isPanicBroadcasting || self.compassActive {
+            if self.isPanicBroadcasting || self.compassActive || self.isSharingLocation {
                 self.locationManager.startUpdatingLocation()
             }
             if self.compassActive && CLLocationManager.headingAvailable() {
@@ -1249,9 +1299,7 @@ extension MeshConnectivityManager: CLLocationManagerDelegate {
         guard let location = locations.last else { return }
         Task { @MainActor in
             self.lastKnownCoordinate = location.coordinate
-            if self.isPanicBroadcasting {
-                self.broadcastMyLocation(location.coordinate)
-            } else if self.compassActive {
+            if self.isPanicBroadcasting || self.compassActive || self.isSharingLocation {
                 self.broadcastMyLocation(location.coordinate)
             }
         }
