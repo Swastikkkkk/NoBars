@@ -96,6 +96,18 @@ def main():
         {"id": "33333333-4444-4555-8666-777777777777", "ttl": 10, "kind": "voice",
          "senderName": "Arjun", "timestamp": 784555401.0, "to": "Kabir", "seq": 42,
          "audio": base64.b64encode(bytes(range(0, 256, 3))).decode()},
+        # Plain live location (no SOS): what "Share location" sends.
+        {"id": "44444444-5555-4666-8777-888888888888", "ttl": 10, "kind": "location",
+         "senderName": "Riya", "timestamp": 784555402.75, "latitude": -33.8688,
+         "longitude": 151.2093, "isEmergency": False},
+        # A video frame (JPEG header) and an Opus voice chunk (4F 01 n, then
+        # 2-byte big-endian length per 20 ms frame), as sent across hops.
+        {"id": "55555555-6666-4777-8888-999999999999", "ttl": 10, "kind": "video",
+         "senderName": "Kabir", "timestamp": 784555403.0, "to": "Arjun", "seq": 3,
+         "audio": base64.b64encode(bytes([0xFF, 0xD8, 0xFF, 0xE0]) + bytes(range(96))).decode()},
+        {"id": "66666666-7777-4888-8999-AAAAAAAAAAAA", "ttl": 10, "kind": "voice",
+         "senderName": "Kabir", "timestamp": 784555403.5, "to": "Arjun", "seq": 43,
+         "audio": base64.b64encode(bytes([0x4F, 0x01, 2, 0, 3, 1, 2, 3, 0, 2, 9, 8])).decode()},
     ]
     sealed = []
     for i, p in enumerate(packets):
