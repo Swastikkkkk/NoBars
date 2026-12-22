@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,12 +44,14 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.animation.core.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -320,19 +323,45 @@ private fun Home(engine: MeshEngine, s: MeshState, permissionError: String?, onC
                  onRetryPermissions: () -> Unit, onLeave: () -> Unit) {
     var draft by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
+    var pickCallVideo by remember { mutableStateOf<Boolean?>(null) }
     val listState = rememberLazyListState()
-    LaunchedEffect(s.messages.size) { if (s.messages.isNotEmpty()) listState.animateScrollToItem(s.messages.size - 1) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
 
     var tab by remember { mutableIntStateOf(0) }
-    var seen by remember { mutableIntStateOf(s.messages.size) }
-    if (tab == 1) seen = s.messages.size
-    val unread = (s.messages.size - seen).coerceAtLeast(0)
+    // Unread counts real messages from others after the last one seen, so it
+    // stays right when history is capped or cleared.
+    var lastSeenId by remember { mutableStateOf(s.messages.lastOrNull()?.id) }
+    if (tab == 1) lastSeenId = s.messages.lastOrNull()?.id
+    val unread = remember(s.messages, lastSeenId, s.name) {
+        val from = s.messages.indexOfLast { it.id == lastSeenId } + 1
+        s.messages.drop(from).count { !it.system && it.sender != s.name }
+    }
+
+    // Follow new messages only when already at the bottom or when it's ours.
+    LaunchedEffect(s.messages.lastOrNull()?.id) {
+        val last = s.messages.lastIndex
+        if (last < 0) return@LaunchedEffect
+        val atBottom = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= last - 2 } ?: true
+        if (atBottom || s.messages.last().sender == s.name) listState.animateScrollToItem(last)
+    }
+
+    val crew = s.connected + s.viaMesh
+    fun callFromHome(video: Boolean) {
+        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        when (crew.size) {
+            0 -> engine.flashMessage("No one in reach yet")
+            1 -> onCall(crew.first(), video)
+            else -> pickCallVideo = video
+        }
+    }
 
     Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
         // Header
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(if (tab == 0) s.name else "Chat", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                androidx.compose.animation.AnimatedContent(if (tab == 0) s.name else "Chat", label = "title") { title ->
+                    Text(title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (s.group.isEmpty()) Icons.Filled.Public else Icons.Filled.Lock, null, tint = Color.White.copy(alpha = 0.45f), modifier = Modifier.size(11.dp))
                     Text(" " + (if (s.group.isEmpty()) "Open mesh" else s.group), color = Color.White.copy(alpha = 0.45f), fontSize = 13.sp)
@@ -346,8 +375,10 @@ private fun Home(engine: MeshEngine, s: MeshState, permissionError: String?, onC
         permissionError?.let { Banner(it, "Allow", onRetryPermissions) }
 
         Box(Modifier.weight(1f)) {
-            if (tab == 0) MeshTab(engine, s, onCall, onChat = { tab = 1 })
-            else ChatTab(engine, s, listState, draft, onDraft = { draft = it })
+            androidx.compose.animation.Crossfade(tab, label = "tab") { t ->
+                if (t == 0) MeshTab(engine, s, onCall, onChat = { tab = 1 }, onCallPick = { callFromHome(it) })
+                else ChatTab(engine, s, listState, draft, onDraft = { draft = it })
+            }
         }
 
         // Tab bar
@@ -355,12 +386,17 @@ private fun Home(engine: MeshEngine, s: MeshState, permissionError: String?, onC
             .border(1.dp, Stroke, CircleShape).padding(5.dp)) {
             listOf(Triple("Mesh", Icons.Filled.Hub, 0), Triple("Chat", Icons.Filled.ChatBubble, 1)).forEach { (label, icon, i) ->
                 val on = tab == i
-                Row(Modifier.weight(1f).clip(CircleShape).background(if (on) Color.White.copy(alpha = 0.12f) else Color.Transparent)
-                    .clickable { tab = i }.padding(vertical = 10.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                val bg by androidx.compose.animation.animateColorAsState(if (on) Color.White.copy(alpha = 0.12f) else Color.Transparent, label = "tabbg")
+                Row(Modifier.weight(1f).clip(CircleShape).background(bg)
+                    .clickable { if (tab != i) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); tab = i }
+                    .padding(vertical = 10.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     Icon(icon, null, tint = if (on) Color.White else Color.White.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
                     Text("  $label", color = if (on) Color.White else Color.White.copy(alpha = 0.5f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    if (i == 1 && unread > 0) Box(Modifier.padding(start = 6.dp).size(18.dp).clip(CircleShape).background(Alert), contentAlignment = Alignment.Center) {
-                        Text("$unread", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    AnimatedVisibility(i == 1 && unread > 0) {
+                        Box(Modifier.padding(start = 6.dp).defaultMinSize(18.dp, 18.dp).clip(CircleShape).background(Alert).padding(horizontal = 4.dp),
+                            contentAlignment = Alignment.Center) {
+                            Text(if (unread > 99) "99+" else "$unread", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -369,7 +405,27 @@ private fun Home(engine: MeshEngine, s: MeshState, permissionError: String?, onC
 
     if (showSettings) {
         ModalBottomSheet(onDismissRequest = { showSettings = false }, containerColor = Bg2) {
-            Settings(engine, s, onLeave = { showSettings = false; onLeave() })
+            Settings(engine, s, onDone = { showSettings = false }, onLeave = { showSettings = false; onLeave() })
+        }
+    }
+
+    pickCallVideo?.let { video ->
+        ModalBottomSheet(onDismissRequest = { pickCallVideo = null }, containerColor = Bg2) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 28.dp)) {
+                Text(if (video) "Video call who?" else "Call who?", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                crew.forEach { name ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { pickCallVideo = null; onCall(name, video) }
+                        .padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(name, 40)
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                            Text(if (name in s.viaMesh) "via mesh" else "nearby", color = Color.White.copy(alpha = 0.45f), fontSize = 12.sp)
+                        }
+                        Icon(if (video) Icons.Filled.Videocam else Icons.Filled.Call, null, tint = Mint)
+                    }
+                }
+            }
         }
     }
 }
@@ -385,7 +441,8 @@ private fun Banner(text: String, action: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun MeshTab(engine: MeshEngine, s: MeshState, onCall: (String, Boolean) -> Unit, onChat: () -> Unit) {
+private fun MeshTab(engine: MeshEngine, s: MeshState, onCall: (String, Boolean) -> Unit, onChat: () -> Unit, onCallPick: (Boolean) -> Unit) {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val crew = s.connected.map { it to false } + s.viaMesh.map { it to true }
     val n = crew.size
     androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -401,35 +458,53 @@ private fun MeshTab(engine: MeshEngine, s: MeshState, onCall: (String, Boolean) 
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatCard("${s.connected.size}", "Nearby", Icons.Filled.People, Modifier.weight(1f))
                 StatCard("${s.viaMesh.size}", "Via mesh", Icons.Filled.Hub, Modifier.weight(1f))
-                StatCard(if (s.sos) "On" else "Off", "SOS beacon", Icons.Filled.LocationOn, Modifier.weight(1f))
+                StatCard("${s.buddies.count { it.key != s.name && System.currentTimeMillis() - it.value.time < STALE_MS }}", "On the map",
+                    Icons.Filled.LocationOn, Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                 QuickAction(Icons.Filled.ChatBubble, "Chat", modifier = Modifier.weight(1f), onClick = onChat)
-                QuickAction(Icons.Filled.Call, "Call", modifier = Modifier.weight(1f), onClick = {
-                    crew.firstOrNull()?.let { onCall(it.first, false) } ?: engine.flashMessage("No one in reach yet")
-                })
-                QuickAction(Icons.Filled.Videocam, "Video", modifier = Modifier.weight(1f), onClick = {
-                    crew.firstOrNull()?.let { onCall(it.first, true) } ?: engine.flashMessage("No one in reach yet")
-                })
+                QuickAction(Icons.Filled.Call, "Call", modifier = Modifier.weight(1f), onClick = { onCallPick(false) })
+                QuickAction(if (s.sharing) Icons.Filled.MyLocation else Icons.Filled.LocationOn, if (s.sharing) "Sharing" else "Share",
+                    tint = Mint, filled = s.sharing, modifier = Modifier.weight(1f), onClick = {
+                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        if (s.sharing) engine.stopSharing() else engine.startSharing()
+                    })
                 QuickAction(Icons.Filled.Warning, if (s.sos) "Stop SOS" else "SOS", tint = Alert, filled = s.sos, modifier = Modifier.weight(1f),
-                    onClick = { if (s.sos) engine.stopSos() else engine.startSos() })
+                    onClick = {
+                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        if (s.sos) engine.stopSos() else engine.startSos()
+                    })
             }
             if (crew.isNotEmpty()) {
                 Text("CREW", color = Color.White.copy(alpha = 0.35f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
                     modifier = Modifier.padding(start = 20.dp, top = 26.dp, bottom = 10.dp))
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(crew, key = { it.first }) { (name, via) -> BuddyChip(name, via, s, onCall = { video -> onCall(name, video) }) }
+                    items(crew, key = { it.first }) { (name, via) ->
+                        BuddyChip(name, via, s, onChat = onChat, onCall = { video ->
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                            onCall(name, video)
+                        }, modifier = Modifier.animateItem())
+                    }
                 }
             }
         }
     }
 }
 
+private val QUICK_REPLIES = listOf("Where are you?", "I'm here, come find me", "On my way")
+private val TIME_FORMAT = java.text.SimpleDateFormat("HH:mm", Locale.getDefault())
+
 @Composable
 private fun ChatTab(engine: MeshEngine, s: MeshState, listState: androidx.compose.foundation.lazy.LazyListState, draft: String, onDraft: (String) -> Unit) {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    fun send(text: String) {
+        if (text.isBlank()) return
+        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+        engine.sendMessage(text)
+    }
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (s.messages.isEmpty()) item {
                 Column(Modifier.fillMaxWidth().padding(top = 80.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(64.dp).clip(CircleShape).background(Card).border(1.dp, Stroke, CircleShape), contentAlignment = Alignment.Center) {
@@ -440,27 +515,46 @@ private fun ChatTab(engine: MeshEngine, s: MeshState, listState: androidx.compos
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
-            items(s.messages, key = { it.id }) { m -> MessageRow(m, mine = m.sender == s.name) }
+            itemsIndexed(s.messages, key = { _, m -> m.id }) { i, m ->
+                // Group runs from the same sender: name on the first, avatar and time on the last.
+                val prev = s.messages.getOrNull(i - 1)
+                val next = s.messages.getOrNull(i + 1)
+                val first = prev == null || prev.system || prev.sender != m.sender
+                val last = next == null || next.system || next.sender != m.sender
+                MessageRow(m, mine = m.sender == s.name, first = first, last = last)
+            }
+        }
+        AnimatedVisibility(s.connected.isNotEmpty() && draft.isEmpty()) {
+            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 4.dp)) {
+                items(QUICK_REPLIES) { r ->
+                    Text(r, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.09f)).border(1.dp, Stroke, CircleShape)
+                            .clickable { send(r) }.padding(horizontal = 14.dp, vertical = 8.dp))
+                }
+            }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).clip(RoundedCornerShape(26.dp)).background(Card).border(1.dp, Stroke, RoundedCornerShape(26.dp))
                 .padding(start = 18.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.foundation.text.BasicTextField(
-                    value = draft, onValueChange = onDraft, singleLine = true,
+                    value = draft, onValueChange = onDraft, maxLines = 5,
                     textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 15.sp),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(Accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = { engine.sendMessage(draft); onDraft("") }),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = { send(draft); onDraft("") }),
                     modifier = Modifier.weight(1f).padding(vertical = 15.dp),
                     decorationBox = { inner ->
                         if (draft.isEmpty()) Text("Message the mesh", color = Color.White.copy(alpha = 0.35f), fontSize = 15.sp)
                         inner()
                     }
                 )
-                Box(Modifier.size(40.dp).clip(CircleShape).background(if (draft.isNotBlank()) Brush.linearGradient(listOf(Accent, AccentDeep))
+                val canSend = draft.isNotBlank()
+                val sendScale by animateFloatAsState(if (canSend) 1f else 0.85f, label = "send")
+                Box(Modifier.size(40.dp).scale(sendScale).clip(CircleShape).background(if (canSend) Brush.linearGradient(listOf(Accent, AccentDeep))
                         else Brush.linearGradient(listOf(Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.08f))))
-                    .clickable(enabled = draft.isNotBlank()) { engine.sendMessage(draft); onDraft("") }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = Color.White.copy(alpha = if (draft.isNotBlank()) 1f else 0.3f), modifier = Modifier.size(18.dp))
+                    .clickable(enabled = canSend) { send(draft); onDraft("") }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = Color.White.copy(alpha = if (canSend) 1f else 0.3f), modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -474,23 +568,32 @@ private fun StatusPill(s: MeshState) {
         s.connected.isEmpty() -> Color(0xFFFFC107) to "Scanning"
         else -> Mint to "${s.connected.size} nearby"
     }
+    val pulse = rememberInfiniteTransition(label = "pill")
+    val a by pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a")
     Row(Modifier.clip(CircleShape).background(Card).padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+        Box(Modifier.size(8.dp).clip(CircleShape).background(if (s.live && s.connected.isEmpty()) dot.copy(alpha = a) else dot))
         Spacer(Modifier.width(7.dp))
         Text(label, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
+/** A buddy's last position counts as current for 10 minutes. */
+private const val STALE_MS = 10 * 60_000L
+
 @Composable
-private fun BuddyChip(name: String, viaMesh: Boolean, s: MeshState, onCall: (Boolean) -> Unit) {
+private fun BuddyChip(name: String, viaMesh: Boolean, s: MeshState, onChat: () -> Unit, onCall: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     val sos = name in s.emergencies
     val buddy = s.buddies[name]
+    val fresh = buddy != null && System.currentTimeMillis() - buddy.time < STALE_MS
     Column(
-        Modifier.width(112.dp).clip(RoundedCornerShape(22.dp)).background(if (sos) Alert.copy(alpha = 0.18f) else Card)
+        modifier.width(118.dp).clip(RoundedCornerShape(22.dp)).background(if (sos) Alert.copy(alpha = 0.18f) else Card)
             .border(1.dp, if (sos) Alert.copy(alpha = 0.6f) else Stroke, RoundedCornerShape(22.dp)).padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Avatar(name, 48)
+        Box {
+            Avatar(name, 48)
+            if (fresh && !sos) Box(Modifier.align(Alignment.BottomEnd).size(13.dp).clip(CircleShape).background(Mint).border(2.dp, Bg2, CircleShape))
+        }
         Spacer(Modifier.height(6.dp))
         Text(name.substringBefore(' '), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, maxLines = 1)
         when {
@@ -498,82 +601,101 @@ private fun BuddyChip(name: String, viaMesh: Boolean, s: MeshState, onCall: (Boo
                 Icon(Icons.Filled.Warning, null, tint = Alert, modifier = Modifier.size(12.dp))
                 Text(" SOS", color = Alert, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
-            buddy != null && s.me != null -> Text(distanceAndBearing(s.me, buddy), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+            fresh && s.me != null -> Text(distanceAndBearing(s.me, buddy!!), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
             viaMesh -> Text("via mesh", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp)
             else -> Text("Bluetooth", color = Mint.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(
-                Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.09f))
-                    .clickable(enabled = s.call.phase == CallPhase.IDLE) { onCall(false) },
-                contentAlignment = Alignment.Center
-            ) { Icon(Icons.Filled.Call, "Call $name", tint = Color.White, modifier = Modifier.size(16.dp)) }
-            Box(
-                Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.09f))
-                    .clickable(enabled = s.call.phase == CallPhase.IDLE) { onCall(true) },
-                contentAlignment = Alignment.Center
-            ) { Icon(Icons.Filled.Videocam, "Video call $name", tint = Color.White, modifier = Modifier.size(16.dp)) }
+            ChipButton(Icons.Filled.ChatBubble, "Message $name", enabled = true, onClick = onChat)
+            ChipButton(Icons.Filled.Call, "Call $name", enabled = s.call.phase == CallPhase.IDLE) { onCall(false) }
+            ChipButton(Icons.Filled.Videocam, "Video call $name", enabled = s.call.phase == CallPhase.IDLE) { onCall(true) }
         }
     }
 }
 
 @Composable
-private fun MessageRow(m: ChatMessage, mine: Boolean) {
+private fun ChipButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = if (enabled) 0.09f else 0.04f)).clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { Icon(icon, label, tint = Color.White.copy(alpha = if (enabled) 1f else 0.3f), modifier = Modifier.size(15.dp)) }
+}
+
+@Composable
+private fun MessageRow(m: ChatMessage, mine: Boolean, first: Boolean, last: Boolean) {
     if (m.system) {
         Text(m.text, color = Color.White.copy(alpha = 0.35f), fontSize = 12.sp,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         return
     }
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+    Column(Modifier.fillMaxWidth().padding(top = if (first) 6.dp else 0.dp), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+        if (!mine && first) Text(m.sender, color = Color.White.copy(alpha = 0.45f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 42.dp, bottom = 2.dp))
         Row(verticalAlignment = Alignment.Bottom) {
-            if (!mine) { Avatar(m.sender, 28); Spacer(Modifier.width(8.dp)) }
-            Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-                if (!mine) Text(m.sender, color = Color.White.copy(alpha = 0.45f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp, bottom = 2.dp))
-                Box(
-                    Modifier.widthIn(max = 290.dp).clip(RoundedCornerShape(22.dp))
-                        .background(if (mine) Brush.linearGradient(listOf(Accent, AccentDeep)) else Brush.linearGradient(listOf(Card, Card)))
-                        .border(0.75.dp, Color.White.copy(alpha = if (mine) 0.18f else 0.08f), RoundedCornerShape(22.dp))
-                        .padding(horizontal = 15.dp, vertical = 10.dp)
-                ) { Text(m.text, color = Color.White, fontSize = 15.sp) }
-            }
+            if (!mine) { if (last) Avatar(m.sender, 28) else Spacer(Modifier.width(28.dp)); Spacer(Modifier.width(8.dp)) }
+            Box(
+                Modifier.widthIn(max = 290.dp).clip(RoundedCornerShape(22.dp))
+                    .background(if (mine) Brush.linearGradient(listOf(Accent, AccentDeep)) else Brush.linearGradient(listOf(Card, Card)))
+                    .border(0.75.dp, Color.White.copy(alpha = if (mine) 0.18f else 0.08f), RoundedCornerShape(22.dp))
+                    .padding(horizontal = 15.dp, vertical = 10.dp)
+            ) { Text(m.text, color = Color.White, fontSize = 15.sp) }
         }
-        Text(
-            (if (m.pending) "Queued · " else if (mine) "Sent · " else "") + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(m.time)),
-            color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        if (last || m.pending) Text(
+            (if (m.pending) "Queued · " else if (mine) "Sent · " else "") + TIME_FORMAT.format(Date(m.time)),
+            color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp,
+            modifier = Modifier.padding(start = if (mine) 6.dp else 42.dp, end = 6.dp, top = 2.dp, bottom = 4.dp)
         )
     }
 }
 
 @Composable
-private fun SosButton(active: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier.size(52.dp).clip(CircleShape).background(if (active) Alert else Card)
-            .border(1.dp, if (active) Alert else Stroke, CircleShape).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(Icons.Filled.LocationOn, if (active) "Stop SOS" else "Start SOS", tint = if (active) Color.White else Alert)
-    }
-}
-
-@Composable
-private fun Settings(engine: MeshEngine, s: MeshState, onLeave: () -> Unit) {
+private fun Settings(engine: MeshEngine, s: MeshState, onDone: () -> Unit, onLeave: () -> Unit) {
+    var name by remember { mutableStateOf(s.name) }
+    var group by remember { mutableStateOf(s.group) }
+    var confirm by remember { mutableStateOf<String?>(null) }
+    val changed = name.trim().isNotEmpty() && (name.trim() != s.name || group.trim() != s.group)
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
         Text("Settings", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(18.dp))
+        Label("You")
+        Field("Your name", name) { name = it }
+        Spacer(Modifier.height(10.dp))
+        Field("Group code (blank for open mesh)", group) { group = it }
+        AnimatedVisibility(changed) {
+            Button(onClick = { engine.join(name, group); onDone() }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(48.dp),
+                shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                Text("Save changes", fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Spacer(Modifier.height(22.dp))
         Label("Your key")
         Text(s.fingerprint, color = Color.White, fontFamily = FontFamily.Monospace, fontSize = 17.sp)
         Text("Compare in person with a buddy's Settings to be sure it's really them.",
             color = Color.White.copy(alpha = 0.4f), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
         Spacer(Modifier.height(18.dp))
-        SettingsAction("Reset trusted buddies") { engine.resetTrustedBuddies() }
-        SettingsAction("Clear chat history") { engine.clearChat() }
-        SettingsAction("Leave mesh", color = Alert, onClick = onLeave)
+        SettingsAction("Reset trusted buddies") { confirm = "reset" }
+        SettingsAction("Clear chat history") { confirm = "clear" }
+        SettingsAction("Leave mesh", color = Alert) { confirm = "leave" }
         Spacer(Modifier.height(18.dp))
         Label("Diagnostics")
         s.log.takeLast(12).forEach {
             Text(it, color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         }
+    }
+    confirm?.let { what ->
+        val (title, body, action) = when (what) {
+            "reset" -> Triple("Reset trusted buddies?", "Buddies' keys are learned again the next time you meet. Do this if a friend reinstalled the app.", "Reset")
+            "clear" -> Triple("Clear chat history?", "Messages on this phone are deleted. Buddies keep their copies.", "Clear")
+            else -> Triple("Leave the mesh?", "You stop relaying and go back to the start screen.", "Leave")
+        }
+        AlertDialog(onDismissRequest = { confirm = null }, containerColor = Bg1,
+            title = { Text(title, color = Color.White) }, text = { Text(body, color = Color.White.copy(alpha = 0.7f)) },
+            confirmButton = { TextButton(onClick = {
+                confirm = null
+                when (what) { "reset" -> engine.resetTrustedBuddies(); "clear" -> engine.clearChat(); else -> onLeave() }
+            }) { Text(action, color = Alert, fontWeight = FontWeight.SemiBold) } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel", color = Color.White) } })
     }
 }
 
@@ -585,8 +707,6 @@ private fun Label(text: String) = Text(text.uppercase(), color = Color.White.cop
 private fun SettingsAction(text: String, color: Color = Color.White, onClick: () -> Unit) {
     Text(text, color = color, fontSize = 16.sp, modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 14.dp))
 }
-
-private fun initials(name: String) = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "?" }
 
 private fun distanceAndBearing(me: Location, b: Buddy): String {
     val out = FloatArray(2)
