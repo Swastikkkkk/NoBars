@@ -60,6 +60,7 @@ class MeshService : Service() {
             val s = MeshEngine.get(context).state.value
             val text = when {
                 s.sos -> "Sharing your SOS location"
+                s.sharing -> "Sharing your location with the group"
                 s.connected.isEmpty() -> "Looking for buddies nearby"
                 else -> "${s.connected.size} nearby" + if (s.viaMesh.isNotEmpty()) ", ${s.viaMesh.size} via mesh" else ""
             }

@@ -53,6 +53,8 @@ data class MeshState(
     val buddies: Map<String, Buddy> = emptyMap(),
     val emergencies: Set<String> = emptySet(),
     val sos: Boolean = false,
+    /** Plain live location for the group, no SOS alert. */
+    val sharing: Boolean = false,
     val me: Location? = null,
     val toast: String? = null,
     val log: List<String> = emptyList(),
@@ -149,6 +151,7 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
         val n = name.trim().ifEmpty { android.os.Build.MODEL }
         val g = group.trim()
         val groupChanged = g != _state.value.group
+        val renamed = n != _state.value.name && _state.value.name.isNotEmpty()
         prefs.edit().putString("name", n).putString("group", g).putBoolean("onboarded", true).apply()
         if (groupChanged) {
             saveChat()
@@ -161,6 +164,11 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
             ble.restart()
         }
         update { it.copy(name = n) }
+        // Buddies learn names from the hello, so a rename re-links to send a fresh one.
+        if (renamed && !groupChanged && _state.value.live) {
+            nameByLink.clear(); unverified.clear()
+            ble.restart()
+        }
     }
 
     /** Bluetooth switched off or back on while the mesh is live: drop links, then rejoin by itself. */
@@ -200,6 +208,7 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
     fun stop() {
         endCall(notice = null)
         stopSos()
+        stopSharing()
         if (pendingSave != null) saveChat()
         if (btReceiverOn) { runCatching { context.unregisterReceiver(btReceiver) }; btReceiverOn = false }
         ble.stop()
@@ -705,43 +714,82 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
     // MARK: SOS and location
 
     private val locationManager = context.getSystemService(LocationManager::class.java)
-    private val locationListener = LocationListener { loc -> update { it.copy(me = loc) }; if (_state.value.sos) broadcastLocation(loc) }
-    private var sosTicker: Runnable? = null
+    private val locationListener = LocationListener { loc ->
+        update { it.copy(me = loc) }
+        if (_state.value.sos || _state.value.sharing) broadcastLocation(loc)
+    }
+    private var locationTicker: Runnable? = null
+    private var locationUpdatesOn = false
+    private var lastLocationSent = 0L
 
+    /** GPS on while SOS or plain sharing needs it; one ticker re-sends the last fix. */
     @SuppressLint("MissingPermission")
+    private fun syncLocationUpdates() {
+        val want = _state.value.sos || _state.value.sharing
+        if (want && !locationUpdatesOn) {
+            locationUpdatesOn = true
+            runCatching {
+                val provider = if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
+                locationManager.requestLocationUpdates(provider, 3_000L, 5f, locationListener, Looper.getMainLooper())
+                (locationManager.getLastKnownLocation(provider) ?: locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER))
+                    ?.let { loc -> update { it.copy(me = loc) } }
+            }.onFailure { flash("Turn on Location to share") }
+            locationTicker = object : Runnable {
+                override fun run() {
+                    if (!(_state.value.sos || _state.value.sharing)) return
+                    _state.value.me?.let { broadcastLocation(it) }
+                    main.postDelayed(this, SOS_INTERVAL_MS)
+                }
+            }.also { main.postDelayed(it, SOS_INTERVAL_MS) }
+        } else if (!want && locationUpdatesOn) {
+            locationUpdatesOn = false
+            locationTicker?.let { main.removeCallbacks(it) }
+            locationTicker = null
+            runCatching { locationManager.removeUpdates(locationListener) }
+        }
+        MeshService.refreshNotification(context)
+    }
+
     fun startSos() {
         if (_state.value.sos) return
         update { it.copy(sos = true) }
         note("SOS started")
         flash("Sharing your live location")
-        runCatching {
-            val provider = if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
-            locationManager.requestLocationUpdates(provider, 3_000L, 5f, locationListener, Looper.getMainLooper())
-            (locationManager.getLastKnownLocation(provider) ?: locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER))
-                ?.let { loc -> update { it.copy(me = loc) }; broadcastLocation(loc) }
-        }.onFailure { flash("Turn on Location to share") }
-        sosTicker = object : Runnable {
-            override fun run() {
-                if (!_state.value.sos) return
-                _state.value.me?.let { broadcastLocation(it) }
-                main.postDelayed(this, SOS_INTERVAL_MS)
-            }
-        }.also { main.postDelayed(it, SOS_INTERVAL_MS) }
-        MeshService.refreshNotification(context)
+        syncLocationUpdates()
+        _state.value.me?.let { broadcastLocation(it, force = true) }
     }
 
     fun stopSos() {
         if (!_state.value.sos) return
         update { it.copy(sos = false) }
         note("SOS stopped")
-        _state.value.me?.let { broadcastLocation(it) } // all-clear
-        sosTicker?.let { main.removeCallbacks(it) }
-        runCatching { locationManager.removeUpdates(locationListener) }
-        flash("Stopped sharing location")
-        MeshService.refreshNotification(context)
+        _state.value.me?.let { broadcastLocation(it, force = true) } // all-clear
+        flash(if (_state.value.sharing) "SOS off. Still sharing your location" else "Stopped sharing location")
+        syncLocationUpdates()
     }
 
-    private fun broadcastLocation(loc: Location) {
+    fun startSharing() {
+        if (_state.value.sharing) return
+        update { it.copy(sharing = true) }
+        note("Location sharing started")
+        flash("Sharing your location with the group")
+        syncLocationUpdates()
+        _state.value.me?.let { broadcastLocation(it, force = true) }
+    }
+
+    fun stopSharing() {
+        if (!_state.value.sharing) return
+        update { it.copy(sharing = false) }
+        note("Location sharing stopped")
+        if (!_state.value.sos) flash("Stopped sharing location")
+        syncLocationUpdates()
+    }
+
+    /** At most one fix every 2.5 s, so location never crowds out chat and voice. */
+    private fun broadcastLocation(loc: Location, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastLocationSent < 2_500) return
+        lastLocationSent = now
         val p = MeshPacket(kind = MeshPacket.Kind.LOCATION, senderName = _state.value.name,
             latitude = loc.latitude, longitude = loc.longitude, isEmergency = _state.value.sos)
         MeshCrypto.sign(p, signer)
