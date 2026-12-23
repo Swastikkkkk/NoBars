@@ -11,7 +11,17 @@ import json, sys
 d = json.load(sys.stdin)["devices"]
 ios = sorted((k for k in d if "SimRuntime.iOS-" in k), key=lambda k: [int(x) for x in k.split("iOS-")[1].split("-")])
 print("\n".join([x["udid"] for x in d[ios[-1]] if x["name"].startswith("iPhone")][:2]))')
-echo "using simulators: $POOL"
+# Some runner images have only one iPhone on the newest runtime: make a second one like it.
+if [ "$(echo "$POOL" | grep -c .)" -lt 2 ]; then
+  read -r DT RT < <(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+d = json.load(sys.stdin)["devices"]
+ios = sorted((k for k in d if "SimRuntime.iOS-" in k), key=lambda k: [int(x) for x in k.split("iOS-")[1].split("-")])
+x = [x for x in d[ios[-1]] if x["name"].startswith("iPhone")][0]
+print(x["deviceTypeIdentifier"], ios[-1])')
+  POOL=$(printf "%s\n%s" "$POOL" "$(xcrun simctl create "Shot B" "$DT" "$RT")")
+fi
+echo "using simulators: $(echo $POOL)"
 A=$(echo "$POOL" | sed -n 1p); B=$(echo "$POOL" | sed -n 2p)
 for u in $A $B; do
   ok=0
@@ -45,8 +55,8 @@ t 300 xcrun simctl launch "$A" "$BID" "${common[@]}" -nobars.displayName Arjun -
   -meshTestScriptDelay 4 -meshTestScript "we're at the main stage|wait, where are you?" \
   -meshTestTabs 0,1,2 -meshTestTabsAfterSOS YES
 
-seen() { xcrun simctl spawn "$A" log show --last 5m --style compact \
-  --predicate "subsystem == \"com.swastik.nobars\" AND eventMessage CONTAINS \"$1\"" 2>/dev/null | grep -q "$1"; }
+# The live log stream above is instant; `log show` can lag by a minute and catch the wrong tab.
+seen() { grep -q "$1" "$OUT/arjun.log"; }
 shot_on() { # marker, device, file
   for i in $(seq 1 120); do seen "$1" && break; sleep 2; done
   sleep 3; t 30 xcrun simctl io "$2" screenshot "$OUT/$3.png"; echo "shot $3"

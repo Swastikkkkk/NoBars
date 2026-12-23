@@ -13,7 +13,7 @@ jobs:
   screenshots:
     # Apple-silicon Macs are short on GitHub today; the Intel pool takes this job too.
     runs-on: ${{ inputs.runner || 'macos-15-intel' }}
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - name: Select newest Xcode
@@ -24,7 +24,7 @@ jobs:
           xcodebuild -project NoBars.xcodeproj -scheme NoBars -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO build | tail -1
       - name: Capture screenshots
-        timeout-minutes: 25
+        timeout-minutes: 40
         run: bash Tests/screenshots.sh dd/Build/Products/Debug-iphonesimulator/NoBars.app shots
       - uses: actions/upload-artifact@v4
         if: always()
