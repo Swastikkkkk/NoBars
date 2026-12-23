@@ -134,6 +134,9 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
+      - name: Offline guard (no internet dependencies in either app)
+        working-directory: .
+        run: ./scripts/check-offline.sh
       - name: Protocol tests (same vectors as iOS)
         run: ./gradlew :core:test --no-daemon
       - name: Build APK

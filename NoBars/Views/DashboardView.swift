@@ -103,6 +103,14 @@ private struct HomeTab: View {
                             .padding(.horizontal, 16)
                             .padding(.top, 12)
                     }
+                    if mesh.isLive && mesh.isBluetoothOff {
+                        OfflineBanner(icon: "antenna.radiowaves.left.and.right.slash",
+                                      title: "Bluetooth is off",
+                                      detail: "NoBars needs Bluetooth to reach phones nearby. Wi-Fi and mobile data can stay off.",
+                                      action: "Settings") { mesh.openSystemSettings() }
+                            .padding(.horizontal, 16)
+                            .padding(.top, 12)
+                    }
                     radarSection
 
                     VStack(spacing: 14) {
@@ -1105,5 +1113,41 @@ private struct SettingsView: View {
                 Text(what.message)
             }
         }
+    }
+}
+
+// MARK: - Offline banner
+
+/// A calm, one-line state for something the user can fix (Bluetooth off, no map tiles).
+struct OfflineBanner: View {
+    let icon: String
+    let title: String
+    let detail: String
+    var action: String? = nil
+    var onAction: (() -> Void)? = nil
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.8))
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                Text(detail).font(.caption).foregroundStyle(.white.opacity(0.6))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            if let action, let onAction {
+                Button(action) { onAction() }
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(.white.opacity(0.12), in: Capsule())
+            }
+        }
+        .padding(14)
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(.white.opacity(0.1), lineWidth: 1))
     }
 }

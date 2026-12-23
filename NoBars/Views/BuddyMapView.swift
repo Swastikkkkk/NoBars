@@ -1,10 +1,28 @@
 import SwiftUI
 import MapKit
+import Network
+
+/// Whether the phone has internet right now. Only used to explain a blank map:
+/// nothing in NoBars needs internet.
+@MainActor @Observable
+final class InternetStatus {
+    static let shared = InternetStatus()
+    private(set) var online = true
+    @ObservationIgnored private let monitor = NWPathMonitor()
+    private init() {
+        monitor.pathUpdateHandler = { path in
+            let up = path.status == .satisfied
+            Task { @MainActor in InternetStatus.shared.online = up }
+        }
+        monitor.start(queue: DispatchQueue(label: "nobars.internet"))
+    }
+}
 
 struct BuddyMapView: View {
     let mesh: MeshConnectivityManager
     @State private var camera: MapCameraPosition = .automatic
     @State private var focused: String?
+    private let internet = InternetStatus.shared
 
     /// A buddy's last position counts as current for 10 minutes.
     private static let staleAfter: TimeInterval = 600
@@ -56,6 +74,14 @@ struct BuddyMapView: View {
                     systemImage: "mappin.slash",
                     description: Text("Tap Share to show your location to the group. Buddies who share show up here.")
                 )
+            }
+        }
+        .safeAreaInset(edge: .top) {
+            if !internet.online {
+                OfflineBanner(icon: "map", title: "Offline map",
+                              detail: "Street maps need internet, so the background may be blank. Pins, distance and direction still work.")
+                    .padding(.horizontal, 12)
+                    .padding(.top, 4)
             }
         }
         .safeAreaInset(edge: .bottom) {

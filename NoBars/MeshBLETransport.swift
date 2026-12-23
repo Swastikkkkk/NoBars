@@ -34,6 +34,8 @@ final class MeshBLETransport: NSObject {
     var onLinkDown: (UUID) -> Void = { _ in }
     var onData: (Data, UUID) -> Void = { _, _ in }
     var onNote: (String) -> Void = { _ in }
+    /// Bluetooth radio state: true on, false off or not allowed.
+    var onPowerChange: (Bool) -> Void = { _ in }
 
     private(set) var isRunning = false
     private var central: CBCentralManager?
@@ -227,6 +229,7 @@ extension MeshBLETransport: CBCentralManagerDelegate, CBPeripheralDelegate {
     nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
         MainActor.assumeIsolated {
             onNote("Bluetooth (scan): \(central.state == .poweredOn ? "on" : "off")")
+            if central.state != .unknown && central.state != .resetting { onPowerChange(central.state == .poweredOn) }
             if central.state == .poweredOn {
                 // Peripherals restored after a relaunch: pick up where they were.
                 for (id, p) in peripherals where !up.contains(id) {

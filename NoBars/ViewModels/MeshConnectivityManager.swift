@@ -40,6 +40,8 @@ final class MeshConnectivityManager: NSObject {
     private(set) var isPanicBroadcasting = false
     /// Plain live location for the group (no SOS alert), every few seconds.
     private(set) var isSharingLocation = false
+    /// Bluetooth off (or not allowed): the mesh can't reach anyone nearby.
+    private(set) var isBluetoothOff = false
     private(set) var deviceHeading: Double = 0
     private(set) var headingActive = false
     var myCoordinate: CLLocationCoordinate2D? { lastKnownCoordinate }
@@ -170,6 +172,7 @@ final class MeshConnectivityManager: NSObject {
             return !self.mcTokenByName.values.contains(token)
         }
         ble.onNote = { [weak self] in self?.note($0) }
+        ble.onPowerChange = { [weak self] on in self?.isBluetoothOff = !on }
         ble.onLinkUp = { [weak self] id in
             guard let self else { return }
             self.unverifiedBLE.insert(id)

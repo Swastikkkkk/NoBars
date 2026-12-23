@@ -728,12 +728,15 @@ class MeshEngine(private val context: Context) : BleTransport.Listener {
         val want = _state.value.sos || _state.value.sharing
         if (want && !locationUpdatesOn) {
             locationUpdatesOn = true
-            runCatching {
-                val provider = if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
-                locationManager.requestLocationUpdates(provider, 3_000L, 5f, locationListener, Looper.getMainLooper())
-                (locationManager.getLastKnownLocation(provider) ?: locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER))
-                    ?.let { loc -> update { it.copy(me = loc) } }
-            }.onFailure { flash("Turn on Location to share") }
+            // GPS works with no internet; the network provider only helps indoors when it can.
+            val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+                .filter { runCatching { locationManager.isProviderEnabled(it) }.getOrDefault(false) }
+            if (providers.isEmpty()) flash("Turn on Location to share")
+            providers.forEach { p ->
+                runCatching { locationManager.requestLocationUpdates(p, 3_000L, 5f, locationListener, Looper.getMainLooper()) }
+            }
+            providers.mapNotNull { runCatching { locationManager.getLastKnownLocation(it) }.getOrNull() }
+                .maxByOrNull { it.time }?.let { loc -> update { it.copy(me = loc) } }
             locationTicker = object : Runnable {
                 override fun run() {
                     if (!(_state.value.sos || _state.value.sharing)) return
