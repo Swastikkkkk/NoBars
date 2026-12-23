@@ -5,6 +5,7 @@ import { IPhone } from "@/components/Devices"
 import { LocationRadar } from "@/components/LocationRadar"
 import { SosBeacon } from "@/components/SosBeacon"
 import { CountUp } from "@/components/CountUp"
+import { PlatformLink } from "@/components/PlatformLink"
 import { useTilt } from "@/hooks/useTilt"
 import { asset } from "@/lib/site"
 import { cn } from "@/lib/utils"
@@ -42,14 +43,15 @@ export function Features() {
         </Tile>
         <Tile icon={<LuMapPin className="h-5 w-5" />} title="Live location" badge="New in 1.6.2" className="h-[420px] md:col-span-2"
           body="Share your spot with the group, no SOS needed. See who's where, how far, which way.">
-          <div className="absolute inset-x-4 bottom-3 top-[150px]"><LocationRadar /></div>
+          <div className="absolute inset-x-4 bottom-3 top-[178px]"><LocationRadar /></div>
         </Tile>
         <Tile icon={<LuSiren className="h-5 w-5" />} title="One-tap SOS" className="h-[420px] md:col-span-2"
           body="Your location floods the whole group every few seconds, even with the screen locked.">
-          <div className="absolute inset-x-0 bottom-0 top-[140px]"><SosBeacon /></div>
+          <div className="absolute inset-x-0 bottom-0 top-[150px]"><SosBeacon /></div>
         </Tile>
         <Tile icon={<LuRoute className="h-5 w-5" />} title="iPhone and Android, one mesh" className="h-[420px] md:col-span-4"
           body="Any phones, one group. Chat, location, SOS and calls work across both.">
+          <PlatformLink />
           <div className="relative z-10 mt-8 grid grid-cols-3 gap-3 text-center">
             {([[0, "bars needed"], [10, "hops per message"], [2, "platforms, one network"]] as const).map(([n, l]) => (
               <div key={l} className="rounded-2xl border border-white/[0.07] bg-white/[0.02] px-3 py-6">
