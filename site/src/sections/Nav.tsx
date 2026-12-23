@@ -1,9 +1,9 @@
-import { LogoMark } from "@/components/Logo"
 import { useEffect, useState } from "react"
+import { LogoMark } from "@/components/Logo"
 import { REPO } from "@/lib/site"
 import { cn } from "@/lib/utils"
 
-const links = [["How it works", "how"], ["Features", "features"], ["Calls", "calls"], ["Install", "install"], ["FAQ", "faq"]] as const
+const links = [["Try it", "try"], ["How it works", "how"], ["Features", "features"], ["Calls", "calls"], ["Get it", "install"]] as const
 
 export function Nav() {
   const [top, setTop] = useState(true)
@@ -16,8 +16,8 @@ export function Nav() {
     const read = () => {
       raf = 0
       setTop(scrollY < 24)
-      // Flip to light while a light section sits under the bar.
-      setDay([...document.querySelectorAll("main .day")].some(e => { const r = e.getBoundingClientRect(); return r.top <= 32 && r.bottom > 32 }))
+      const under = (sel: string) => [...document.querySelectorAll(sel)].some(e => { const r = e.getBoundingClientRect(); return r.top <= 32 && r.bottom > 32 })
+      setDay(under("main > .day, footer.day") && !under("main > .day > .night"))
       const at = links.map(([, id]) => id).filter(id => (document.getElementById(id)?.getBoundingClientRect().top ?? 1e9) < innerHeight * 0.4).at(-1)
       setHere(at ?? "")
     }
@@ -31,14 +31,14 @@ export function Nav() {
 
   const light = day && !open
   return (
-    <header className={cn("fixed inset-x-0 top-0 z-50 transition-[background-color,color] duration-500", light ? "day" : "night", (light || !top || open) ? "bg-bg/85 backdrop-blur-xl" : "bg-transparent")}>
+    <header className={cn("site-nav fixed inset-x-0 top-0 z-50 transition-[transform,background-color,color] duration-500", light ? "day" : "night", (!top || open) ? "bg-bg" : "bg-transparent", light && "!bg-bg")}>
       <div className="wrap flex h-16 items-center justify-between md:h-[4.5rem]">
         <a href="#top" onClick={() => setOpen(false)} className="flex items-center gap-3 text-xl font-semibold tracking-tight">
           <LogoMark className="size-8" /> NoBars
         </a>
         <nav className="hidden items-center gap-8 text-[16px] md:flex">
           {links.map(([name, id]) => (
-            <a key={id} href={`#${id}`} className={cn("group flex items-center gap-2 transition-colors", here === id ? "text-ink" : "text-ink/70 hover:text-ink")}>
+            <a key={id} href={`#${id}`} className={cn("group flex items-center gap-2 transition-colors", here === id ? "text-ink" : "text-ink/75 hover:text-ink")}>
               <i className={cn("size-1.5 rounded-[2px] transition-all duration-300", here === id ? "bg-mint-fill" : "scale-0 bg-ink group-hover:scale-100")} />{name}
             </a>
           ))}

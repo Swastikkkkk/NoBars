@@ -6,7 +6,7 @@ type Msg = { id: number; from: string; text: string; time: string; mine?: boolea
 
 const ACCENT = "#7a61ff", MINT = "#40e09e", ALERT = "#ff4554"
 const now = () => new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
-const REPLIES = ["on my way 🏃", "i see the stage lights, you're left of me?", "lol no signal anywhere but this works", "wait by the merch tent", "ok found your pin 📍"]
+const REPLIES = ["on my way", "i see the stage lights, you're left of me?", "lol no signal anywhere but this works", "wait by the merch tent", "ok found your pin"]
 
 function Avatar({ name, size = 36, colors }: { name: string; size?: number; colors: [string, string] }) {
   return (
@@ -163,7 +163,7 @@ export function MockApp({ initial, android }: { initial: Tab; android?: boolean 
             {typing && <div className="flex items-center gap-2"><Avatar name="Kabir" size={24} colors={KABIR} /><div className="flex gap-1 rounded-full bg-white/[0.08] px-3 py-2.5">{[0, 1, 2].map(i => <span key={i} className="h-1.5 w-1.5 animate-bounce rounded-full bg-white/60" style={{ animationDelay: `${i * 0.15}s` }} />)}</div></div>}
           </div>
           <div className="flex gap-1.5 overflow-x-auto px-3 pb-2 [scrollbar-width:none]">
-            {["Where are you? 👀", "I'm here! Come find me 📍", "On my way!"].map(q => (
+            {["Where are you?", "I'm here, come find me", "On my way!"].map(q => (
               <button key={q} onClick={() => send(q)} className="shrink-0 rounded-full bg-white/[0.07] px-3 py-1.5 text-[11px] text-white/80 ring-1 ring-white/10 hover:bg-white/[0.12]">{q}</button>
             ))}
           </div>

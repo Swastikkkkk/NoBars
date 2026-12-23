@@ -10,15 +10,15 @@ const facts = [
 
 export function Calls() {
   return (
-    <section id="calls" className="wrap scroll-mt-16 py-20 md:py-28">
-      <div className="grid items-center gap-14 md:grid-cols-[minmax(0,1fr)_420px] md:gap-20">
+    <section id="calls" className="wrap scroll-mt-20 py-20 md:py-28">
+      <div className="grid items-center gap-14 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-20">
         <div>
-          <h2 className="title section-heading">Call with zero bars.</h2>
-          <p className="lede mt-4 max-w-[34rem]">Voice and video, phone to phone, through the crowd. Press answer on the phone to try it.</p>
-          <ul className="section-content mt-12 grid border-t border-line sm:grid-cols-2">
-            {facts.map(({ i: Icon, t, d }) => (
-              <li key={t} className="flex gap-4 border-b border-line py-6 sm:pr-8">
-                <Icon className="mt-1 size-6 shrink-0 text-mint" />
+          <h2 className="title">Call with zero bars.</h2>
+          <p className="lede mt-4 max-w-[40rem]">Voice and video, phone to phone, through the crowd. Answer the call to try it.</p>
+          <ul className="mt-12 grid border-t border-line sm:grid-cols-2">
+            {facts.map(({ i: Icon, t, d }, n) => (
+              <li key={t} className={`flex gap-4 border-b border-line py-6 ${n % 2 === 0 ? "sm:pr-8" : "sm:border-l sm:pl-8"}`}>
+                <Icon aria-hidden className="mt-1 size-6 shrink-0 text-mint" />
                 <div>
                   <h3 className="text-xl font-semibold tracking-tight">{t}</h3>
                   <p className="mt-1 text-[16px] leading-relaxed text-dim">{d}</p>
@@ -27,7 +27,7 @@ export function Calls() {
             ))}
           </ul>
         </div>
-        <div className="night"><CallDemo /></div>
+        <div className="flex justify-center"><CallDemo /></div>
       </div>
     </section>
   )
