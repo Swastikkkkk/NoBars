@@ -15,6 +15,7 @@ import { Hero } from "@/sections/Hero"
 import { Faq } from "@/sections/Faq"
 import { Footer } from "@/sections/Footer"
 import { Cta } from "@/sections/Cta"
+import { Backdrop } from "@/components/Backdrop"
 
 gsap.registerPlugin(ScrollTrigger)
 ScrollTrigger.config({ ignoreMobileResize: true })
@@ -67,6 +68,7 @@ export default function App() {
 
   return (
     <div ref={root} className="relative min-h-screen overflow-x-hidden">
+      <Backdrop />
       <div className="relative z-10">
         <Nav />
         <main>
