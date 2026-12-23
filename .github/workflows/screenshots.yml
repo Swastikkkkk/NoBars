@@ -1,0 +1,28 @@
+name: Screenshots
+
+# Real app screenshots for the website, from two meshed iPhone simulators.
+# Its own workflow so it gets a Mac to itself instead of queueing behind the build.
+on:
+  workflow_dispatch:
+
+jobs:
+  screenshots:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select newest Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)"
+      - name: Build for simulator (Debug)
+        run: |
+          set -o pipefail
+          xcodebuild -project NoBars.xcodeproj -scheme NoBars -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO build | tail -1
+      - name: Capture screenshots
+        timeout-minutes: 25
+        run: bash Tests/screenshots.sh dd/Build/Products/Debug-iphonesimulator/NoBars.app shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots
