@@ -974,7 +974,31 @@ private struct SettingsView: View {
     @State private var showDiagnostics = false
     @State private var confirm: Confirm?
 
-    private enum Confirm: String, Identifiable { case reset, clear, leave; var id: String { rawValue } }
+    private enum Confirm: String, Identifiable {
+        case reset, clear, leave
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .reset: "Reset trusted buddies?"
+            case .clear: "Clear chat history?"
+            case .leave: "Leave the mesh?"
+            }
+        }
+        var message: String {
+            switch self {
+            case .reset: "Buddies' keys are learned again the next time you meet. Do this if a friend reinstalled the app."
+            case .clear: "Messages on this phone are deleted. Buddies keep their copies."
+            case .leave: "You stop relaying and go back to the start screen."
+            }
+        }
+        var action: String {
+            switch self {
+            case .reset: "Reset"
+            case .clear: "Clear"
+            case .leave: "Leave"
+            }
+        }
+    }
 
     private var canSave: Bool {
         let n = name.trimmingCharacters(in: .whitespaces), g = group.trimmingCharacters(in: .whitespaces)
@@ -1067,22 +1091,18 @@ private struct SettingsView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .onAppear { name = mesh.myName; group = mesh.groupCode }
-            .alert(item: $confirm) { what in
-                switch what {
-                case .reset:
-                    Alert(title: Text("Reset trusted buddies?"),
-                          message: Text("Buddies' keys are learned again the next time you meet. Do this if a friend reinstalled the app."),
-                          primaryButton: .destructive(Text("Reset")) { mesh.resetTrustedBuddies() }, secondaryButton: .cancel())
-                case .clear:
-                    Alert(title: Text("Clear chat history?"),
-                          message: Text("Messages on this phone are deleted. Buddies keep their copies."),
-                          primaryButton: .destructive(Text("Clear")) { mesh.clearChatHistory() }, secondaryButton: .cancel())
-                case .leave:
-                    Alert(title: Text("Leave the mesh?"),
-                          message: Text("You stop relaying and go back to the start screen."),
-                          primaryButton: .destructive(Text("Leave")) { mesh.leaveMesh(); onboarded = false; dismiss() },
-                          secondaryButton: .cancel())
+            .alert(confirm?.title ?? "", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
+                   presenting: confirm) { what in
+                Button(what.action, role: .destructive) {
+                    switch what {
+                    case .reset: mesh.resetTrustedBuddies()
+                    case .clear: mesh.clearChatHistory()
+                    case .leave: mesh.leaveMesh(); onboarded = false; dismiss()
+                    }
                 }
+                Button("Cancel", role: .cancel) {}
+            } message: { what in
+                Text(what.message)
             }
         }
     }
