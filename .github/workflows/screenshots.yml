@@ -4,10 +4,15 @@ name: Screenshots
 # Its own workflow so it gets a Mac to itself instead of queueing behind the build.
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Runner label
+        default: macos-15-intel
 
 jobs:
   screenshots:
-    runs-on: macos-26
+    # Apple-silicon Macs are short on GitHub today; the Intel pool takes this job too.
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
