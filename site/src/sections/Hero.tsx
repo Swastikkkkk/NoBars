@@ -43,9 +43,9 @@ export function Hero() {
             <span><b className="font-semibold text-ink">{version ?? "New"}</b> · Live location on iPhone and Android</span>
             <LuArrowRight className="size-4 transition group-hover:translate-x-0.5" />
           </a>
-          <h1 className="display !text-[clamp(3rem,6vw,5.75rem)]">
+          <h1 className="display !text-[clamp(3rem,5.1vw,5.5rem)]">
             <span className="block">{words("No signal.")}</span>
-            <span className="block text-mute">{words("Still connected.")}</span>
+            <span className="block text-mute sm:whitespace-nowrap">{words("Still connected.")}</span>
           </h1>
           <p className="hero-fade mt-6 max-w-[30rem] text-xl leading-snug text-ink md:text-[1.6rem]">
             Chat, live location, SOS and calls between phones. No internet, no towers.

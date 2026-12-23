@@ -6,7 +6,7 @@ export function Cta() {
     <section className="wrap py-24 md:py-36">
       <div className="reveal grid items-end gap-10 md:grid-cols-[minmax(0,1fr)_auto]">
         <div>
-          <h2 className="display">Install it before <span className="text-mute">you need it.</span></h2>
+          <h2 className="display !text-[clamp(2.75rem,5.6vw,5.5rem)]"><span className="block">Install it before</span><span className="block text-mute">you need it.</span></h2>
           <p className="lede mt-6 max-w-[34rem]">Festivals, treks, flights, blackouts. Get your group on it once, and it's there when the bars go.</p>
         </div>
         <div className="flex flex-wrap gap-3">
