@@ -27,6 +27,7 @@ No internet, no cell signal, no server. Built for places where networks fall ove
 | **Multi-hop chat** | Every packet carries a TTL of 10. Each phone re-sends it to its neighbours except the one it came from, so a message reaches people far outside the sender's range. A seen-packet cache drops loops and duplicates, so everyone gets it exactly once. |
 | **Store and forward** | Send with nobody around and the message is queued, then delivered the moment a buddy connects. Queued messages and chat history are saved on the phone, so closing the app loses nothing. |
 | **SOS** | One tap floods your live location to the whole group every 5 seconds, even with the screen locked. Buddies get an alert, a red pin and a compass pointing at you. Stopping SOS sends an all-clear. |
+| **Live location** | Tap Share to send your position to the group every few seconds, no SOS alert. iPhone and Android both show distance and direction to every buddy who shares, and the iPhone map pins them. |
 | **Buddy map and compass** | Bearing and distance to every buddy who is sharing location. |
 | **Voice and video calls** | Calls ring like a phone call: accept, decline, busy and missed. Over the mesh, voice travels as Opus and video as H.264, iPhone or Android, across hops, with mu-law audio and JPEG frames as a fallback for phones without those codecs. Two iPhones with a Wi-Fi link stream full PCM audio and video over `MCSession` byte streams. No WebRTC, no signalling server. |
 | **Calls through the mesh, on any phone** | Android, Bluetooth only, or out of direct range? Audio is cut to 8 kHz mu-law, sent in signed, sealed 160 ms chunks over Wi-Fi and Bluetooth links, and played in order with a small jitter buffer. If a direct call loses Wi-Fi it carries on this way instead of dropping. |
@@ -126,13 +127,14 @@ Turn off **Wi-Fi network** and **Mobile Data** on every phone (keep Bluetooth on
 | Three phones: A, B, C with A and C far apart (different floors), B in between | A's messages reach C through B |
 | Tap the phone icon on a buddy | Both phones go into a call, audio both ways |
 | Turn on video in the call | Both cameras stream |
-| Tap the location icon (SOS) on one phone | Others get an SOS alert and a red pin; compass points to it |
+| Tap Share (location icon) on one phone | Others see it on the map and radar with distance, no alert |
+| Tap SOS on one phone | Others get an SOS alert and a red pin; compass points to it |
 | Stop SOS | The red pin clears on other phones |
 | Walk out of range and back | Buddy reconnects without restarting the app |
 | Different group codes | Phones never connect |
 | A, B, C in a line, call C from A (A and C out of range) | C rings "via mesh", audio both ways through B |
 | Lock the iPhone, send it a chat from another phone | Notification arrives; it still relays onward |
-| Android phone in the same group | Shows up as a buddy; chat and SOS work both ways with iPhones |
+| Android phone in the same group | Shows up as a buddy; chat, live location, SOS and calls work both ways with iPhones |
 
 Settings > Diagnostics shows a live log of discovery, invites and connections if anything misbehaves.
 
