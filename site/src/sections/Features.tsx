@@ -49,7 +49,7 @@ export function Features() {
           body="Your location floods the whole group every few seconds, even with the screen locked.">
           <div className="absolute inset-x-0 bottom-0 top-[150px]"><SosBeacon /></div>
         </Tile>
-        <Tile icon={<LuRoute className="h-5 w-5" />} title="iPhone and Android, one mesh" className="h-[420px] md:col-span-4"
+        <Tile icon={<LuRoute className="h-5 w-5" />} title="iPhone and Android, one mesh" className="md:col-span-4 md:h-[420px]"
           body="Any phones, one group. Chat, location, SOS and calls work across both.">
           <PlatformLink />
           <div className="relative z-10 mt-8 grid grid-cols-3 gap-3 text-center">
