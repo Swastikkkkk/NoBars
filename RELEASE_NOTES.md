@@ -6,6 +6,12 @@ Offline mesh chat, live location, SOS and calls for iPhone and Android. No inter
 - `NoBars.apk`: Android 10+. Open it on the phone to install.
 - `NoBars-unsigned.ipa`: iPhone, iOS 26+. Sideload with Sideloadly, or build with `scripts/install-ios.sh` on a Mac.
 
+**New in 1.6.3: made for no internet**
+- iPhone: a clear banner when Bluetooth is off, with a shortcut to Settings, since the mesh needs it
+- iPhone: the map says when street maps can't load offline. Pins, distance and direction to your buddies still work
+- Android: location uses GPS and the phone's network fix together, so it finds you faster
+- Both apps are checked on every build to make sure nothing in them needs the internet
+
 **Fixed in 1.6.2**
 - iPhone: the app now shows the real NoBars icon instead of an old placeholder
 
