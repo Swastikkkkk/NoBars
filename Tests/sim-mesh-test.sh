@@ -51,6 +51,22 @@ for n in $NAMES; do
 done
 sleep 3
 
+reboot_sim() { # name
+  local u; u=$(udid $1)
+  echo "restarting $1's simulator"
+  t 60 xcrun simctl shutdown "$u" 2>/dev/null
+  t 120 xcrun simctl boot "$u" || true
+  t 300 xcrun simctl bootstatus "$u" -b >/dev/null || echo "$1 slow to boot after restart"
+  sleep 20
+  t 180 xcrun simctl install "$u" "$APP" || echo "reinstall failed on $1"
+  xcrun simctl privacy "$u" grant location-always "$BID" || true
+  xcrun simctl privacy "$u" grant microphone "$BID" || true
+  xcrun simctl location "$u" set 28.4744,77.5040 || true
+  # Keep logging into the same file the checks read.
+  xcrun simctl spawn "$u" log stream --level info --style compact \
+    --predicate 'subsystem == "com.swastik.nobars"' >> "$OUT/$1.log" 2>&1 &
+}
+
 launch() { # name group only [send]
   local args=(-nobars.onboarded YES -nobars.walkthroughDone YES -nobars.displayName "$1" -nobars.groupCode "$2" -meshTestOnly "$3")
   if [ -n "${4:-}" ]; then args+=(-meshTestSend "$4"); fi
@@ -59,12 +75,13 @@ launch() { # name group only [send]
   # On busy runners `simctl launch` can hang even after the app has started,
   # so don't trust its exit status: check the app is actually running.
   running() { xcrun simctl spawn "$u" launchctl list 2>/dev/null | grep -q "UIKitApplication:$BID"; }
-  for attempt in 1 2 3; do
+  for attempt in 1 2 3 4; do
     t 90 xcrun simctl launch "$u" "$BID" "${args[@]}" && return 0
     sleep 5
     if running; then echo "launch of $1 hung, but the app is running"; return 0; fi
     echo "launch of $1 failed (attempt $attempt), retrying"
-    sleep 10
+    # A simulator whose launch service wedged stays wedged: restart it once.
+    if [ "$attempt" = 2 ]; then reboot_sim "$1"; else sleep 10; fi
   done
   echo "launch of $1 FAILED"
 }
