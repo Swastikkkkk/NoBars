@@ -5,7 +5,13 @@ set -uo pipefail
 APP="$1"; OUT="${2:-shots}"; BID=com.swastik.nobars
 mkdir -p "$OUT"
 t() { local secs=$1; shift; perl -e 'alarm shift; exec @ARGV' "$secs" "$@"; }
-POOL=$(xcrun simctl list devices available | grep -E "^ +iPhone" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/' | head -2)
+# Two iPhones from the newest iOS runtime on the runner (older ones can't run an iOS 26 app).
+POOL=$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+d = json.load(sys.stdin)["devices"]
+ios = sorted((k for k in d if "SimRuntime.iOS-" in k), key=lambda k: [int(x) for x in k.split("iOS-")[1].split("-")])
+print("\n".join([x["udid"] for x in d[ios[-1]] if x["name"].startswith("iPhone")][:2]))')
+echo "using simulators: $POOL"
 A=$(echo "$POOL" | sed -n 1p); B=$(echo "$POOL" | sed -n 2p)
 for u in $A $B; do
   ok=0
