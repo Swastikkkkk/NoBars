@@ -1071,6 +1071,10 @@ final class MeshConnectivityManager: NSObject {
         if AVAudioApplication.shared.recordPermission == .undetermined {
             AVAudioApplication.requestRecordPermission { _ in }
         }
+        #if DEBUG
+        // CI screenshot runs can't answer the notifications prompt, and it would cover every picture.
+        if UserDefaults.standard.bool(forKey: "screenshotMode") { return }
+        #endif
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 

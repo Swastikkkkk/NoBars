@@ -28,7 +28,8 @@ struct DashboardView: View {
         for tab in seq.split(separator: ",").compactMap({ Int($0) }) {
             selectedTab = tab
             mesh.note("SHOT tab \(tab)")
-            try? await Task.sleep(for: .seconds(16))
+            // Long enough for the CI script to spot the marker in the log and take the picture.
+            try? await Task.sleep(for: .seconds(28))
         }
         #endif
     }

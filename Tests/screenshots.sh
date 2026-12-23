@@ -32,7 +32,7 @@ xcrun simctl spawn "$A" log stream --style compact --predicate 'subsystem == "co
 xcrun simctl spawn "$B" log stream --style compact --predicate 'subsystem == "com.swastik.nobars"' > "$OUT/kabir.log" 2>&1 &
 sleep 3
 
-common=(-nobars.onboarded YES -nobars.walkthroughDone YES -nobars.groupCode fest24)
+common=(-screenshotMode YES -nobars.onboarded YES -nobars.walkthroughDone YES -nobars.groupCode fest24)
 t 300 xcrun simctl launch "$B" "$BID" "${common[@]}" -nobars.displayName Kabir -meshTestOnly Arjun \
   -meshTestScript "lost you guys near the food stalls|no signal at all here lol|ok sharing my location" -meshTestSOS YES
 t 300 xcrun simctl launch "$A" "$BID" "${common[@]}" -nobars.displayName Arjun -meshTestOnly Kabir \
@@ -52,10 +52,10 @@ shot_on "SHOT tab 2" "$A" map
 
 # Onboarding and walkthrough on a fresh launch
 t 60 xcrun simctl terminate "$B" "$BID"; sleep 2
-t 300 xcrun simctl launch "$B" "$BID" -nobars.onboarded NO -nobars.walkthroughDone NO -nobars.displayName "" -nobars.groupCode ""
+t 300 xcrun simctl launch "$B" "$BID" -screenshotMode YES -nobars.onboarded NO -nobars.walkthroughDone NO -nobars.displayName "" -nobars.groupCode ""
 sleep 9; t 30 xcrun simctl io "$B" screenshot "$OUT/onboarding.png"; echo "shot onboarding"
 t 60 xcrun simctl terminate "$B" "$BID"; sleep 2
-t 300 xcrun simctl launch "$B" "$BID" -nobars.onboarded YES -nobars.walkthroughDone NO -nobars.displayName Kabir -nobars.groupCode fest24
+t 300 xcrun simctl launch "$B" "$BID" -screenshotMode YES -nobars.onboarded YES -nobars.walkthroughDone NO -nobars.displayName Kabir -nobars.groupCode fest24
 sleep 9; t 30 xcrun simctl io "$B" screenshot "$OUT/walkthrough.png"; echo "shot walkthrough"
 
 kill $(jobs -p) 2>/dev/null
