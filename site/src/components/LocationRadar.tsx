@@ -1,6 +1,7 @@
 import { useRef, useState } from "react"
 import gsap from "gsap"
 import { useGSAP } from "@gsap/react"
+import { ScrollTrigger } from "gsap/ScrollTrigger"
 
 const buddies = [
   { name: "Arjun", d: "120 m NE", x: 150, y: 58 },
@@ -14,8 +15,11 @@ export function LocationRadar() {
   const [hover, setHover] = useState<string | null>(null)
   useGSAP(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
-    gsap.to(".lr-sweep", { rotation: 360, svgOrigin: "110 110", duration: 5, ease: "none", repeat: -1 })
-    gsap.to(".lr-ping", { attr: { r: 18 }, opacity: 0, duration: 2, ease: "power2.out", stagger: { each: 0.6, repeat: -1 } })
+    // Loops run only while the tile is on screen.
+    const loop = gsap.timeline({ paused: true })
+    loop.to(".lr-sweep", { rotation: 360, svgOrigin: "110 110", duration: 6, ease: "none", repeat: -1 }, 0)
+      .to(".lr-ping", { attr: { r: 16 }, opacity: 0, duration: 2.4, ease: "power2.out", stagger: { each: 0.8, repeat: -1 } }, 0)
+    ScrollTrigger.create({ trigger: root.current, start: "top bottom", end: "bottom top", onToggle: s => (s.isActive ? loop.play() : loop.pause()) })
     gsap.from(".lr-buddy", { scale: 0, transformOrigin: "50% 50%", opacity: 0, duration: 0.8, ease: "back.out(2)", stagger: 0.15,
       scrollTrigger: { trigger: root.current, start: "top 85%", once: true } })
   }, { scope: root })

@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import { LuMessageCircle, LuMapPin, LuSiren, LuLock, LuMoon, LuRoute } from "react-icons/lu"
 import SpotlightCard from "@/components/SpotlightCard"
 import { IPhone } from "@/components/Devices"
@@ -6,15 +6,12 @@ import { LocationRadar } from "@/components/LocationRadar"
 import { SosBeacon } from "@/components/SosBeacon"
 import { CountUp } from "@/components/CountUp"
 import { PlatformLink } from "@/components/PlatformLink"
-import { useTilt } from "@/hooks/useTilt"
 import { asset } from "@/lib/site"
 import { cn } from "@/lib/utils"
 
 function Tile({ icon, title, body, className, children, badge }: { icon: ReactNode; title: string; body: string; className?: string; children?: ReactNode; badge?: string }) {
-  const tilt = useRef<HTMLDivElement>(null)
-  useTilt(tilt, 4)
   return (
-    <div ref={tilt} className={cn("reveal will-change-transform", className)}>
+    <div className={cn("reveal", className)}>
       <SpotlightCard spotlightColor="rgba(255,255,255,0.10)" className="card relative h-full overflow-hidden rounded-[24px] p-6">
         <div className="relative z-10">
           <div className="flex items-center gap-2">

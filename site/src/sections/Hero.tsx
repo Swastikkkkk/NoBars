@@ -9,7 +9,6 @@ import { SiAndroid } from "react-icons/si"
 import { MeshCanvas } from "@/components/MeshCanvas"
 import { IPhone, AndroidPhone } from "@/components/Devices"
 import { asset } from "@/lib/site"
-import ShinyText from "@/components/ShinyText"
 import { useLatestVersion } from "@/hooks/useLatestVersion"
 
 export function Hero() {
@@ -34,11 +33,11 @@ export function Hero() {
 
   return (
     <section ref={root} id="top" className="relative overflow-hidden pt-36 sm:pt-44">
-      <MeshCanvas className="pointer-events-none absolute inset-0 h-full w-full opacity-80 [mask-image:radial-gradient(ellipse_at_50%_35%,black_30%,transparent_75%)]" />
+      <MeshCanvas className="pointer-events-none absolute inset-0 h-full w-full opacity-50 [mask-image:radial-gradient(ellipse_at_50%_35%,black_30%,transparent_75%)]" />
       <div className="relative mx-auto max-w-5xl px-5 text-center">
         <a href="#features" className="hero-pill group mb-7 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] py-1 pl-1 pr-3.5 text-[13px] backdrop-blur transition-colors hover:bg-white/[0.08]">
           <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-black">{version ?? "New"}</span>
-          <ShinyText text="Live location sharing, iPhone and Android" speed={3} color="rgba(255,255,255,0.6)" shineColor="#ffffff" />
+          <span className="text-white/70">Live location sharing, iPhone and Android</span>
           <LuArrowRight className="h-3.5 w-3.5 text-white/50 transition group-hover:translate-x-0.5" />
         </a>
         <h1 className="text-[52px] font-semibold leading-[0.98] sm:text-[92px]">

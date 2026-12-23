@@ -25,7 +25,8 @@ export default function App() {
   // Buttery scrolling: Lenis drives the scroll, GSAP's ticker drives Lenis, ScrollTrigger follows it.
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
-    const lenis = new Lenis({ duration: 1.15, easing: (t: number) => 1 - Math.pow(1 - t, 4), smoothWheel: true, wheelMultiplier: 0.9 })
+    // A light touch: scroll follows the wheel closely instead of trailing behind it.
+    const lenis = new Lenis({ lerp: 0.16, smoothWheel: true })
     lenis.on("scroll", ScrollTrigger.update)
     const tick = (time: number) => lenis.raf(time * 1000)
     gsap.ticker.add(tick)
