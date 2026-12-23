@@ -77,9 +77,11 @@ export default function App() {
           <Film />
           <Hops />
           <Features />
-          <Calls />
-          <OnePrompt />
-          <Faq />
+          <div className="day">
+            <Calls />
+            <OnePrompt />
+            <Faq />
+          </div>
           <Cta />
         </main>
         <Footer />

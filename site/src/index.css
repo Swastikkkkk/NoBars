@@ -1,23 +1,66 @@
 @import "tailwindcss";
 
+/* Night is the default. Anything inside .day flips to paper: same tokens, light values. */
 @theme {
   --color-bg: #000000;
   --color-surface: #0b0b0c;
-  --color-line: rgb(255 255 255 / 0.08);
+  --color-panel: #161617;
+  --color-line: #2c2c2e;
+  --color-ink: #f5f5f7;
+  --color-dim: #c7c7cc;
+  --color-mute: #8e8e93;
+  --color-mint: #3ee09e;
+  --color-mint-fill: #3ee09e;
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Poppins", "Helvetica Neue", Arial, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Poppins", "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
+.day {
+  --color-bg: #ffffff;
+  --color-panel: #f5f5f7;
+  --color-line: #d2d2d7;
+  --color-ink: #1d1d1f;
+  --color-dim: #515154;
+  --color-mute: #6e6e73;
+  --color-mint: #0a8f5a;
+  --color-mint-fill: #30d48c;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  color-scheme: light;
+}
+.night {
+  --color-bg: #000000;
+  --color-panel: #161617;
+  --color-line: #2c2c2e;
+  --color-ink: #f5f5f7;
+  --color-dim: #c7c7cc;
+  --color-mute: #8e8e93;
+  --color-mint: #3ee09e;
+  color: var(--color-ink);
+  color-scheme: dark;
+}
+
 html { background: #000; color-scheme: dark; }
-body { background: #000; color: #f5f5f7; font-family: var(--font-sans); -webkit-font-smoothing: antialiased; font-optical-sizing: auto; font-feature-settings: "cv11", "ss03"; }
+body { background: #000; color: #f5f5f7; font-variant-numeric: tabular-nums; font-family: var(--font-sans); -webkit-font-smoothing: antialiased; font-optical-sizing: auto; font-feature-settings: "cv11", "ss03"; }
 h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.035em; }
-::selection { background: rgb(255 255 255 / 0.25); }
+::selection { background: #3ee09e; color: #000; }
+:focus-visible { outline: 2px solid var(--color-mint); outline-offset: 3px; }
+
+@layer components {
+  .display { font-size: clamp(3rem, 8vw, 7rem); line-height: 0.98; letter-spacing: -0.05em; font-weight: 600; font-family: var(--font-display); text-wrap: balance; }
+  .title { font-size: clamp(2.25rem, 4.8vw, 4.25rem); line-height: 1.04; letter-spacing: -0.035em; font-weight: 600; font-family: var(--font-display); text-wrap: balance; }
+  .lede { font-size: clamp(1.125rem, 1.6vw, 1.375rem); line-height: 1.5; color: var(--color-dim); text-wrap: pretty; }
+  .wrap { width: 100%; max-width: 76rem; margin-inline: auto; padding-inline: 1.25rem; }
+  .link { color: var(--color-ink); text-decoration: underline; text-decoration-color: var(--color-line); text-underline-offset: 0.25em; transition: text-decoration-color 0.2s; }
+  .link:hover { text-decoration-color: currentColor; }
+}
+@media (min-width: 768px) { .wrap { padding-inline: 2.5rem; } }
 
 /* Apple-style gradient text: bright at the top, falling to grey. */
 .text-metal { background: linear-gradient(180deg, #ffffff 0%, #ffffff 45%, #8e8e93 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .hairline { border-color: rgb(255 255 255 / 0.08); }
-.card { background: linear-gradient(180deg, #111113 0%, #0a0a0b 100%); border: 1px solid rgb(255 255 255 / 0.08); }
+.card { background: var(--color-panel); border: 1px solid var(--color-line); }
 .word { display: inline-block; }
 @keyframes fadeUp { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
 .hero-phone-l, .hero-phone-c, .hero-phone-r, .mb-lid, .mb-all, .hop-dot, .hop-fill { will-change: transform; }

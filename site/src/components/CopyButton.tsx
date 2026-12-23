@@ -20,7 +20,7 @@ export function CopyButton({ text, label = "Copy", className }: { text: string; 
   }
   return (
     <button type="button" onClick={copy} aria-label={done ? "Copied" : label}
-      className={cn("inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-3 py-1.5 text-[13px] font-medium text-white/80 transition hover:bg-white/10 hover:text-white", className)}>
+      className={cn("inline-flex items-center gap-1.5 rounded-full border border-line bg-ink/[0.04] px-3 py-1.5 text-[13px] font-medium text-ink/85 transition hover:bg-ink/10 hover:text-ink", className)}>
       {done ? <LuCheck className="h-3.5 w-3.5" /> : <LuCopy className="h-3.5 w-3.5" />}
       {done ? "Copied" : label}
     </button>

@@ -1,4 +1,3 @@
-import "@fontsource-variable/inter/opsz.css"
 import "@fontsource/poppins/latin-400.css"
 import "@fontsource/poppins/latin-500.css"
 import "@fontsource/poppins/latin-600.css"

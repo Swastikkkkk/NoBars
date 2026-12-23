@@ -62,7 +62,7 @@ export function MacbookFilm({ src, poster }: { src: string; poster: string }) {
 
   return (
     <div ref={root} className="relative mx-auto w-full max-w-[860px] [perspective:2400px]">
-      <div className="mb-glow pointer-events-none absolute inset-x-16 top-16 -bottom-6 -z-10 rounded-full bg-[radial-gradient(closest-side,rgba(140,120,255,0.16),transparent)] blur-3xl" />
+      <div className="mb-glow pointer-events-none absolute inset-x-16 top-16 -bottom-6 -z-10 rounded-full bg-[radial-gradient(closest-side,rgba(255,255,255,0.06),transparent)] blur-3xl" />
       <div className="mb-all origin-bottom">
         {/* Lid: thin space-black bezel, machined edge */}
         <div className="mb-lid relative mx-auto w-[84%] origin-bottom [transform-style:preserve-3d]">

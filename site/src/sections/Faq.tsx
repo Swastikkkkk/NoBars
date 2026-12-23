@@ -1,5 +1,4 @@
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
-import { Section } from "@/components/Section"
 
 const faqs = [
   ["Does it really need no internet?", "Yes. Phones talk directly over Bluetooth and Wi-Fi. No towers, no routers, no servers."],
@@ -12,15 +11,21 @@ const faqs = [
 
 export function Faq() {
   return (
-    <Section id="faq" eyebrow="" title="Questions.">
-      <Accordion type="single" collapsible className="reveal max-w-3xl">
-        {faqs.map(([q, a]) => (
-          <AccordionItem key={q} value={q} className="border-line">
-            <AccordionTrigger className="py-5 text-left text-[17px] font-medium hover:no-underline">{q}</AccordionTrigger>
-            <AccordionContent className="pb-5 text-[15px] leading-relaxed text-white/55">{a}</AccordionContent>
-          </AccordionItem>
-        ))}
-      </Accordion>
-    </Section>
+    <section id="faq" className="bg-panel py-20 md:py-28">
+      <div className="wrap grid items-start gap-10 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] md:gap-16">
+        <div className="section-heading md:sticky md:top-28">
+          <h2 className="title">Questions.</h2>
+          <p className="lede mt-4">Short answers. The rest is in the source.</p>
+        </div>
+        <Accordion type="single" collapsible className="reveal border-t border-line">
+          {faqs.map(([q, a]) => (
+            <AccordionItem key={q} value={q} className="border-b border-line last:border-b">
+              <AccordionTrigger className="py-6 text-left text-lg font-medium hover:no-underline md:text-xl">{q}</AccordionTrigger>
+              <AccordionContent className="pb-6 text-[16px] leading-relaxed text-dim md:text-[17px]">{a}</AccordionContent>
+            </AccordionItem>
+          ))}
+        </Accordion>
+      </div>
+    </section>
   )
 }

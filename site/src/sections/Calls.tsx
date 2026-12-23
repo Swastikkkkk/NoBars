@@ -4,28 +4,30 @@ import { CallDemo } from "@/components/CallDemo"
 const facts = [
   { i: LuAudioLines, t: "Clear voice", d: "Opus audio, sent ahead of everything else." },
   { i: LuGauge, t: "Video that adapts", d: "Sharpens when the link is strong, holds when it's weak." },
-  { i: LuSmartphone, t: "iPhone ↔ Android", d: "Any two phones in your group." },
+  { i: LuSmartphone, t: "iPhone to Android", d: "Any two phones in your group." },
   { i: LuLockKeyhole, t: "Encrypted", d: "Only your group's phones carry calls." },
 ]
 
 export function Calls() {
   return (
-    <section id="calls" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-24">
-      <div className="section-heading text-center md:text-left">
-        <h2 className="text-[40px] font-semibold leading-[1.03] sm:text-[60px]"><span className="text-metal">Call with zero bars.</span></h2>
-        <p className="mt-4 text-[18px] text-white/50">Voice and video, phone to phone.</p>
-      </div>
-      <div className="mt-12 grid items-center gap-12 md:grid-cols-[1fr_440px] md:gap-16">
-        <div className="section-content order-2 grid gap-px overflow-hidden rounded-3xl border border-white/10 bg-white/10 sm:grid-cols-2 md:order-1">
-          {facts.map(({ i: Icon, t, d }) => (
-            <div key={t} className="bg-[#09090a] p-6">
-              <Icon className="h-5 w-5 text-white/80" />
-              <h3 className="mt-4 text-[17px] font-medium">{t}</h3>
-              <p className="mt-1.5 text-[14px] leading-relaxed text-white/50">{d}</p>
-            </div>
-          ))}
+    <section id="calls" className="wrap scroll-mt-16 py-20 md:py-28">
+      <div className="grid items-center gap-14 md:grid-cols-[minmax(0,1fr)_420px] md:gap-20">
+        <div>
+          <h2 className="title section-heading">Call with zero bars.</h2>
+          <p className="lede mt-4 max-w-[34rem]">Voice and video, phone to phone, through the crowd. Press answer on the phone to try it.</p>
+          <ul className="section-content mt-12 grid border-t border-line sm:grid-cols-2">
+            {facts.map(({ i: Icon, t, d }) => (
+              <li key={t} className="flex gap-4 border-b border-line py-6 sm:pr-8">
+                <Icon className="mt-1 size-6 shrink-0 text-mint" />
+                <div>
+                  <h3 className="text-xl font-semibold tracking-tight">{t}</h3>
+                  <p className="mt-1 text-[16px] leading-relaxed text-dim">{d}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
-        <div className="order-1 md:order-2"><CallDemo /></div>
+        <div className="night"><CallDemo /></div>
       </div>
     </section>
   )

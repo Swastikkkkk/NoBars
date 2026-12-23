@@ -1,18 +1,20 @@
 import { LuArrowRight } from "react-icons/lu"
-import { Spotlight } from "@/components/ui/spotlight-new"
+import { REPO } from "@/lib/site"
 
 export function Cta() {
   return (
-    <section className="relative mx-auto max-w-6xl px-5 py-10">
-      <div className="reveal relative overflow-hidden rounded-[32px] border border-white/10 bg-[#070708] px-6 py-24 text-center">
-        <div className="pointer-events-none absolute inset-0 opacity-60"><Spotlight /></div>
-        <h2 className="relative text-[40px] font-semibold leading-[1.03] sm:text-[64px]">
-          <span className="text-metal">Install it before</span><br /><span className="text-white/35">you need it.</span>
-        </h2>
-        <p className="relative mx-auto mt-5 max-w-md text-[17px] text-white/50">Festivals, treks, flights, blackouts. Get your group on it once.</p>
-        <a href="#install" className="group relative mt-9 inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 text-[15px] font-medium text-black transition-colors hover:bg-white/90">
-          Get NoBars <LuArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" />
-        </a>
+    <section className="wrap py-24 md:py-36">
+      <div className="reveal grid items-end gap-10 md:grid-cols-[minmax(0,1fr)_auto]">
+        <div>
+          <h2 className="display">Install it before <span className="text-mute">you need it.</span></h2>
+          <p className="lede mt-6 max-w-[34rem]">Festivals, treks, flights, blackouts. Get your group on it once, and it's there when the bars go.</p>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <a href="#install" className="group inline-flex h-14 items-center gap-3 rounded-full bg-ink px-7 text-lg font-semibold text-bg transition hover:opacity-85">
+            Get NoBars <LuArrowRight className="size-5 transition group-hover:translate-x-0.5" />
+          </a>
+          <a href={REPO} target="_blank" rel="noreferrer" className="inline-flex h-14 items-center rounded-full border border-mute px-7 text-lg font-medium transition hover:border-ink">Source code</a>
+        </div>
       </div>
     </section>
   )

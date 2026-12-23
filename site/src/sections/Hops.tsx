@@ -27,7 +27,7 @@ function Node({ i, l, kind }: { i: number; l: string; kind: string }) {
           </span>
         )}
       </div>
-      <span className="relative z-10 bg-black px-1.5 text-[13px] text-white/45">{l}</span>
+      <span className="relative z-10 bg-black px-1.5 text-[14px] text-mute">{l}</span>
       {kind === "friend" && (
         <div className="hop-bubble absolute top-[calc(100%+12px)] right-1/2 translate-x-1/2 whitespace-nowrap rounded-2xl rounded-tr-md bg-white px-3.5 py-2 text-[13px] font-medium text-black opacity-0 md:right-0 md:translate-x-0">
           I'm by gate 4
@@ -72,9 +72,9 @@ export function Hops() {
   return (
     <section ref={root} id="how" className="relative scroll-mt-10">
       <div className="hops-pin flex min-h-screen flex-col justify-center py-24">
-        <div className="mx-auto w-full max-w-6xl px-5">
-          <h2 className="max-w-3xl text-[40px] font-semibold leading-[1.03] sm:text-[64px]"><span className="text-metal">The crowd is the network.</span></h2>
-          <p className="mt-4 max-w-xl text-[18px] text-white/50">Any NoBars phone in range passes your message along. Nobody in between can read it.</p>
+        <div className="wrap">
+          <h2 className="title max-w-3xl">The crowd is the network.</h2>
+          <p className="lede mt-4 max-w-[36rem]">Any NoBars phone in range passes your message along. Nobody in between can read it.</p>
 
           <div className="mt-16 grid gap-14 md:mt-20 md:block">
             {/* Track: horizontal on desktop, vertical on phones. */}
@@ -95,9 +95,9 @@ export function Hops() {
             <div className="grid gap-10 md:grid-cols-3">
               {steps.map((s, i) => (
                 <div key={s.n} className={`hop-step hop-step-${i}`}>
-                  <p className="font-mono text-[13px] text-white/35">{s.n}</p>
+                  <p className="font-mono text-[14px] text-mint">{s.n}</p>
                   <h3 className="mt-2 text-[28px] font-semibold tracking-[-0.03em]">{s.t}</h3>
-                  <p className="mt-2 text-[15px] text-white/50">{s.d}</p>
+                  <p className="mt-2 text-[17px] text-dim">{s.d}</p>
                 </div>
               ))}
             </div>

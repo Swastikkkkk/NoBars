@@ -1,78 +1,58 @@
 import { LogoMark } from "@/components/Logo"
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import gsap from "gsap"
-import { LuGithub, LuMenu, LuX } from "react-icons/lu"
+import { useEffect, useState } from "react"
 import { REPO } from "@/lib/site"
 import { cn } from "@/lib/utils"
 
-const links = [["How it works", "#how"], ["Features", "#features"], ["Calls", "#calls"], ["Install", "#install"], ["FAQ", "#faq"]] as const
+const links = [["How it works", "how"], ["Features", "features"], ["Calls", "calls"], ["Install", "install"], ["FAQ", "faq"]] as const
 
 export function Nav() {
-  const [scrolled, setScrolled] = useState(false)
-  const [active, setActive] = useState<string | null>(null)
+  const [top, setTop] = useState(true)
+  const [day, setDay] = useState(false)
+  const [here, setHere] = useState("")
   const [open, setOpen] = useState(false)
-  const pill = useRef<HTMLSpanElement>(null)
-  const bar = useRef<HTMLDivElement>(null)
-  const sheet = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const on = () => setScrolled(window.scrollY > 12)
-    on(); window.addEventListener("scroll", on, { passive: true })
-    // The section under the middle of the screen lights up its link.
-    const io = new IntersectionObserver(entries => {
-      entries.forEach(e => { if (e.isIntersecting) setActive("#" + e.target.id) })
-    }, { rootMargin: "-45% 0px -50% 0px" })
-    links.forEach(([, h]) => { const el = document.querySelector(h); if (el) io.observe(el) })
-    const top = document.querySelector("#top"); if (top) io.observe(top)
-    return () => { window.removeEventListener("scroll", on); io.disconnect() }
+    let raf = 0
+    const read = () => {
+      raf = 0
+      setTop(scrollY < 24)
+      // Flip to light while a light section sits under the bar.
+      setDay([...document.querySelectorAll("main .day")].some(e => { const r = e.getBoundingClientRect(); return r.top <= 32 && r.bottom > 32 }))
+      const at = links.map(([, id]) => id).filter(id => (document.getElementById(id)?.getBoundingClientRect().top ?? 1e9) < innerHeight * 0.4).at(-1)
+      setHere(at ?? "")
+    }
+    const on = () => { raf ||= requestAnimationFrame(read) }
+    read()
+    addEventListener("scroll", on, { passive: true })
+    addEventListener("resize", on)
+    return () => { cancelAnimationFrame(raf); removeEventListener("scroll", on); removeEventListener("resize", on) }
   }, [])
+  useEffect(() => { document.body.style.overflow = open ? "hidden" : ""; return () => { document.body.style.overflow = "" } }, [open])
 
-  // Slide the highlight under the active link.
-  useLayoutEffect(() => {
-    const link = bar.current?.querySelector<HTMLAnchorElement>(`a[href="${active}"]`)
-    if (!pill.current) return
-    if (!link) { gsap.to(pill.current, { opacity: 0, duration: 0.25 }); return }
-    gsap.to(pill.current, { x: link.offsetLeft, width: link.offsetWidth, opacity: 1, duration: 0.45, ease: "power3.out" })
-  }, [active])
-
-  useLayoutEffect(() => {
-    if (!sheet.current) return
-    if (open) gsap.fromTo(sheet.current, { y: -12, opacity: 0, display: "block" }, { y: 0, opacity: 1, duration: 0.35, ease: "power3.out" })
-    else gsap.to(sheet.current, { y: -8, opacity: 0, duration: 0.2, ease: "power2.in", display: "none" })
-  }, [open])
-
+  const light = day && !open
   return (
-    <header className="fixed inset-x-0 top-3 z-50 px-3">
-      <nav className={cn("mx-auto flex max-w-5xl items-center justify-between rounded-full border px-3 py-2 transition-[background-color,border-color,backdrop-filter] duration-300 sm:px-4",
-        scrolled || open ? "border-white/10 bg-black/70 backdrop-blur-xl" : "border-transparent bg-transparent")}>
-        <a href="#top" className="flex items-center gap-2.5" onClick={() => setOpen(false)}>
-          <LogoMark className="h-8 w-8" />
-          <span className="text-[15px] font-semibold tracking-[-0.01em]">NoBars</span>
+    <header className={cn("fixed inset-x-0 top-0 z-50 transition-[background-color,color] duration-500", light ? "day" : "night", (light || !top || open) ? "bg-bg/85 backdrop-blur-xl" : "bg-transparent")}>
+      <div className="wrap flex h-16 items-center justify-between md:h-[4.5rem]">
+        <a href="#top" onClick={() => setOpen(false)} className="flex items-center gap-3 text-xl font-semibold tracking-tight">
+          <LogoMark className="size-8" /> NoBars
         </a>
-        <div ref={bar} className="relative hidden items-center gap-1 md:flex">
-          <span ref={pill} aria-hidden className="absolute left-0 top-0 h-full rounded-full bg-white/[0.08] opacity-0" />
-          {links.map(([l, h]) => (
-            <a key={h} href={h} aria-current={active === h ? "true" : undefined}
-              className={cn("relative rounded-full px-3 py-1.5 text-[14px] transition-colors", active === h ? "text-white" : "text-white/60 hover:text-white")}>{l}</a>
+        <nav className="hidden items-center gap-8 text-[16px] md:flex">
+          {links.map(([name, id]) => (
+            <a key={id} href={`#${id}`} className={cn("group flex items-center gap-2 transition-colors", here === id ? "text-ink" : "text-ink/70 hover:text-ink")}>
+              <i className={cn("size-1.5 rounded-[2px] transition-all duration-300", here === id ? "bg-mint-fill" : "scale-0 bg-ink group-hover:scale-100")} />{name}
+            </a>
           ))}
-        </div>
-        <div className="flex items-center gap-2">
-          <a href={REPO} target="_blank" rel="noreferrer"
-            className="flex items-center gap-2 rounded-full bg-white px-3.5 py-1.5 text-[14px] font-medium text-black transition hover:bg-white/85">
-            <LuGithub className="h-4 w-4" /> GitHub
-          </a>
-          <button type="button" onClick={() => setOpen(o => !o)} aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open}
-            className="flex h-8 w-8 items-center justify-center rounded-full border border-white/10 text-white/80 md:hidden">
-            {open ? <LuX className="h-4 w-4" /> : <LuMenu className="h-4 w-4" />}
-          </button>
-        </div>
-      </nav>
-      <div ref={sheet} style={{ display: "none" }} className="mx-auto mt-2 max-w-5xl rounded-3xl border border-white/10 bg-black/85 p-2 backdrop-blur-xl md:hidden">
-        {links.map(([l, h]) => (
-          <a key={h} href={h} onClick={() => setOpen(false)}
-            className={cn("block rounded-2xl px-4 py-3 text-[16px]", active === h ? "bg-white/[0.08] text-white" : "text-white/70")}>{l}</a>
-        ))}
+          <a href={REPO} target="_blank" rel="noreferrer" className="link">GitHub</a>
+        </nav>
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="h-11 px-1 text-lg font-medium md:hidden">{open ? "Close" : "Menu"}</button>
       </div>
+      {open && (
+        <nav className="wrap flex h-[calc(100svh-4rem)] flex-col justify-center gap-5 pb-16 md:hidden">
+          {[...links.map(([n, id]) => [n, `#${id}`] as const), ["GitHub", REPO] as const].map(([n, href]) => (
+            <a key={n} href={href} onClick={() => setOpen(false)} className="text-5xl font-semibold tracking-tight">{n}</a>
+          ))}
+        </nav>
+      )}
     </header>
   )
 }
