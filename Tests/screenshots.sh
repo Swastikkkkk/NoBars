@@ -13,7 +13,8 @@ for u in $A $B; do
     t 60 xcrun simctl shutdown "$u" 2>/dev/null
     t 180 xcrun simctl boot "$u"
     if t 420 xcrun simctl bootstatus "$u" -b >/dev/null; then ok=1; break; fi
-    echo "boot retry for $u"
+    echo "boot retry for $u, erasing it first"
+    t 60 xcrun simctl shutdown "$u" 2>/dev/null; t 120 xcrun simctl erase "$u" 2>/dev/null
   done
   [ $ok = 1 ] || { echo "could not boot $u"; exit 1; }
 done
