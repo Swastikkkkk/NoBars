@@ -17,7 +17,7 @@ export function Nav() {
       raf = 0
       setTop(scrollY < 24)
       const under = (sel: string) => [...document.querySelectorAll(sel)].some(e => { const r = e.getBoundingClientRect(); return r.top <= 32 && r.bottom > 32 })
-      setDay(under("main > .day, footer.day") && !under("main > .day > .night"))
+      setDay(under("main > .day, footer.day, [data-day]") && !under("main > .day > .night"))
       const at = links.map(([, id]) => id).filter(id => (document.getElementById(id)?.getBoundingClientRect().top ?? 1e9) < innerHeight * 0.4).at(-1)
       setHere(at ?? "")
     }

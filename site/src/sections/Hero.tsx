@@ -31,8 +31,10 @@ export function Hero() {
           <LuArrowRight className="size-4 transition group-hover:translate-x-0.5" />
         </a>
         <h1 data-clear className="display w-fit max-w-[11ch] pb-[0.1em] md:max-w-[14ch]">
-          {LINE.map((w, i) => (
-            <span key={i} className={`hero-word inline-block ${i > 1 ? "text-mute" : ""}`}>{w}{i === 1 ? <br /> : " "}</span>
+          {[LINE.slice(0, 2), LINE.slice(2)].map((line, l) => (
+            <span key={l} className={`block ${l ? "text-mute" : ""}`}>
+              {line.map((w, i) => <span key={w}>{i > 0 && " "}<span className="hero-word inline-block">{w}</span></span>)}
+            </span>
           ))}
         </h1>
         <div data-clear className="mt-5 w-fit">

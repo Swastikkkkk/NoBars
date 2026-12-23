@@ -79,7 +79,7 @@ export function Signal() {
       const html = document.documentElement
       const tl = gsap.timeline({
         defaults: { ease: "none" },
-        scrollTrigger: { trigger: root.current, start: "top top", end: "bottom bottom", scrub: 0.4, onToggle: s => html.toggleAttribute("data-quiet-nav", s.isActive) },
+        scrollTrigger: { trigger: root.current, start: "top top", end: "bottom bottom", scrub: 0.4, onToggle: s => html.toggleAttribute("data-quiet-nav", s.isActive), onUpdate: s => root.current?.toggleAttribute("data-day", s.progress > 0.86) },
       })
       const swap = (from: string, to: string, t: number) =>
         tl.to(from, { opacity: 0, duration: 0.03 }, t).to(to, { opacity: 1, duration: 0.03 }, t + 0.02)
@@ -114,7 +114,7 @@ export function Signal() {
   }, { scope: root, dependencies: [tall], revertOnUpdate: true })
 
   return (
-    <div ref={root} className="relative motion-safe:h-[180vh]">
+    <div ref={root} className="relative motion-safe:h-[300vh]">
       <div className="sg-stage relative flex h-[80svh] items-center justify-center overflow-hidden bg-black motion-safe:sticky motion-safe:top-0 motion-safe:h-svh" style={{ containerType: "size" }}>
         <p className="sr-only">Your phone loses signal. 14 NoBars phones nearby carry your message to Riya in 3 hops, with no internet. Still connected.</p>
         {/* Keyed by layout so a resize across portrait/landscape mounts fresh elements for GSAP. */}

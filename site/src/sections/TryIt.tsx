@@ -24,12 +24,11 @@ export function TryIt() {
           ))}
         </div>
       </div>
-      <div className="relative flex items-end justify-center gap-6 overflow-hidden rounded-[2rem] bg-panel px-6 pt-10 md:gap-14 md:pt-14">
-        <div className="w-[min(300px,72vw)] translate-y-[14%]">
+      <div className="relative flex h-[min(620px,150vw)] items-start justify-center gap-6 overflow-hidden rounded-[2rem] bg-panel px-6 pt-10 md:h-[660px] md:gap-14 md:pt-12">
+        <div className="w-[min(300px,72vw)] shrink-0">
           <IPhone><MockApp key={tab} initial={tab} /></IPhone>
-          <p className="mt-4 text-center text-[14px] text-mute">iPhone</p>
         </div>
-        <div className="hidden w-[260px] translate-y-[22%] sm:block">
+        <div className="mt-14 hidden w-[260px] shrink-0 sm:block">
           <AndroidPhone><MockApp key={tab} initial={tab === "home" ? "map" : tab} android /></AndroidPhone>
         </div>
       </div>
